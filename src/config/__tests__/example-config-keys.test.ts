@@ -84,7 +84,7 @@ describe('config.example.json 的每个键都必须是真实存在的旋钮', ()
     const providers = example.provider.providers
     assert.equal(providers.minimax?.baseUrl, 'https://api.minimax.io/v1')
     assert.equal(providers['minimax-cn']?.baseUrl, 'https://api.minimaxi.com/v1')
-    const expected = ['MiniMax-M3.1-Flash', 'MiniMax-M3']
+    const expected = ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3']
     assert.deepEqual(providers.minimax?.models?.map(model => model.id), expected)
     assert.deepEqual(providers['minimax-cn']?.models?.map(model => model.id), expected)
   })

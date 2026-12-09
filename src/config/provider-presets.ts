@@ -489,7 +489,7 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   minimax: {
     key: 'minimax',
     label: 'MiniMax',
-    description: 'MiniMax M3.1 Flash（默认）与 M3 多模态模型，1M 上下文',
+    description: 'MiniMax M3.1 Flash（默认）、M4 与 M3 多模态模型，1M 上下文',
     defaultModelId: 'MiniMax-M3.1-Flash',
     keyUrl: 'https://platform.minimaxi.com/',
     provider: {
@@ -518,6 +518,17 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
           supportsVision: true,
           supportsVideo: true,
           pricing: { input: 0.15, output: 0.6, cacheRead: 0.015 },
+        },
+        {
+          id: 'MiniMax-M4',
+          description: 'MiniMax M4: multimodal reasoning with a 1M context window',
+          contextWindow: 1_000_000,
+          maxTokens: 64000,
+          reasoningEffort: 'max',
+          tier: 'strong',
+          supportsVision: true,
+          supportsVideo: true,
+          pricing: { input: 0.8, output: 3.1, cacheRead: 0.05 },
         },
         {
           id: 'MiniMax-M3',
