@@ -59,9 +59,13 @@ export function isKnownWorkspace(cwd: string, known: Iterable<string>): boolean 
  * 按该文件的惯例，逻辑外提、装配层只留一行调用。
  */
 export function registeredWorkspaces(
-  sessions: { listSessions(): Array<{ cwd: string }> } | undefined,
+  sessions: { listSessions(): Array<{ cwd: string; workspaceRoots?: readonly string[]; worktreePath?: string }> } | undefined,
+  options?: { includeSessionRoots?: boolean },
 ): string[] {
-  const fromSessions = (sessions?.listSessions() ?? []).map((s) => s.cwd)
+  // 多根文件树和 Git 工作树的打开入口使用各自的根。其他路由保持原有精确授权范围。
+  const fromSessions = (sessions?.listSessions() ?? []).flatMap(s => options?.includeSessionRoots
+    ? [s.cwd, ...(s.workspaceRoots ?? []), ...(s.worktreePath ? [s.worktreePath] : [])]
+    : [s.cwd])
   const def = getWorkspaceConfig().defaultDir
   return [...fromSessions, ...(def ? [def] : []), ...listTrustedProjects()]
 }

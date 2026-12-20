@@ -5,6 +5,7 @@ import type { ContextClaim } from '../context/claims.js'
 import type { Sensorium } from './sensorium.js'
 import { detectSensitiveGitAdd, AGGREGATE_ADD_MARKER } from '../tools/sensitive-file-detector.js'
 import { GIT_GLOBAL_OPTS_SRC, GIT_CHECKOUT_CLEAR_RE, GIT_CLEAN_CLEAR_RE } from '../tools/destructive-patterns.js'
+import { verificationArgv } from '../tools/test-command-words.js'
 
 export type RiskLevel = 'none' | 'low' | 'medium' | 'high'
 
@@ -207,14 +208,17 @@ export const RISKY_WRITE_PATTERNS: ReadonlyArray<Readonly<RegExp>> = [
   /\b(?:chmod|chown|chgrp)\b/,                       // permission/ownership mutations
   /\bgit\s+(?:add|commit|checkout|switch|restore|reset|clean|merge|rebase|cherry-pick|push|pull)\b/,
   /\b(?:npm|pnpm|yarn|bun)\s+(?:remove|rm|update|upgrade|dedupe)\b/,
-  /\brsync\b[^\n]*\s--delete\b/i,                    // rsync --delete —— 目标侧删除（空源目录 = 整目录抹除）
+  /(?:^|[\s/\\;&|(\x60])(?:ln|scp|rsync)(?:\.exe)?\s/i,
+  // install 是单独的文件复制命令；不要把 npm install 等子命令升级为风险写。
+  /(?:^|[;&|(\x60\n]|[\\/])\s*(?:(?:sudo|command|rtk)\s+)*install(?:\.exe)?\s/i,
+  /\btar(?:\.exe)?(?:\s+[a-z]*x[a-z]*\b|[^\n;&|]*\s(?:-[a-z]*[xC]|--(?:extract|get|directory)\b))/i,
+  /\bunzip(?:\.exe)?(?!\s+-[ltZv]\b)\s/i,
   ...GLOBAL_INSTALL_PATTERNS,                                  // 全局安装——改的是用户环境，auto-safe 不放行
 ]
 
 /**
- * All write patterns (safe + risky). Used by {@link bashCommandMayWrite} for the
- * "is this a write command at all" check. Kept for backward compat with callers
- * that just need the union (e.g. doom-loop write detection).
+ * Regex-based write patterns. Use {@link bashCommandMayWrite} for the full
+ * policy, which also checks network client arguments.
  */
 export const BASH_WRITE_PATTERNS: ReadonlyArray<Readonly<RegExp>> = [
   ...SAFE_WRITE_PATTERNS,
@@ -294,9 +298,55 @@ export function testBoth(pattern: RegExp, command: string): boolean {
   return pattern.test(command) || pattern.test(normalizeBashCommand(command))
 }
 
-/** manual 档审批门统一入口：原始与归一化视图并检 DANGEROUS 清单。 */
+const NETWORK_CLIENT = /(?:^|[\\/])(curl|wget)(?:\.exe)?$/i
+const CURL_SHORT_WITH_VALUE = new Set('AbcCdDeEFHhKmoPQrTtuUwWxXyYz')
+const CURL_OUTPUT = /^--(?:output|output-dir|remote-name|remote-name-all|remote-header-name)(?:=|$)/
+interface NetworkFileEffects { write: boolean; upload: boolean }
+
+function checkCurlArgument(arg: string, effects: NetworkFileEffects): void {
+  if (CURL_OUTPUT.test(arg)) effects.write = true
+  if (/^--upload-file(?:=|$)/.test(arg) || arg.includes('@') || arg.includes('=<')) effects.upload = true
+  // 短选项可合写。带值选项消费余下字符，例如 -XPOST 的值不能拆成 -O、-T。
+  if (!arg.startsWith('-') || arg.startsWith('--')) return
+  for (const option of arg.slice(1)) {
+    if (option === 'o' || option === 'O') effects.write = true
+    if (option === 'T') effects.upload = true
+    if (CURL_SHORT_WITH_VALUE.has(option)) break
+  }
+}
+
+// 写沙箱只能约束落盘，不能授权上传。字面参数保留引号边界，无法确定边界时
+// 保守扫描整段。只做文本分类，不读文件、不执行 shell 展开。
+function networkFileEffects(command: string): NetworkFileEffects {
+  const effects = { write: false, upload: false }
+  const joined = command.replace(/\\\r?\n/g, '')
+  if (!testBoth(/\b(?:curl|wget)\b/i, joined)) return effects
+  const parts = /['"\\]/.test(joined) ? [joined] : joined.split(/[;&|\n]+/)
+  for (const part of parts) {
+    const literal = verificationArgv(part)
+    if (literal && /^(?:rg|grep|cat|echo|printf)$/.test(literal[0] ?? '')) continue
+    const words = literal ?? normalizeBashCommand(part).split(/[\s;&|()\x60]+/)
+    let curl = false
+    let wget = false
+    for (const word of words) {
+      if (/^https?:\/\//i.test(word)) continue
+      const arg = word.replace(/\\(.)/g, '$1')
+      const client = (NETWORK_CLIENT.exec(word) ?? NETWORK_CLIENT.exec(arg))?.[1]?.toLowerCase()
+      if (client === 'curl') curl = true
+      if (client === 'wget') {
+        wget = true
+        effects.write = true // wget 默认落盘。
+      }
+      if (wget && /^--(?:post|body)-file(?:=|$)/.test(arg)) effects.upload = true
+      if (curl) checkCurlArgument(arg, effects)
+    }
+  }
+  return effects
+}
+
+/** manual 档审批门统一入口：本地文件上传和危险命令都须确认。 */
 export function matchesDangerousBash(command: string): boolean {
-  return DANGEROUS_BASH_PATTERNS.some(pattern => testBoth(pattern, command))
+  return networkFileEffects(command).upload || DANGEROUS_BASH_PATTERNS.some(pattern => testBoth(pattern, command))
 }
 
 /**
@@ -315,9 +365,13 @@ export function matchesInputSynthesis(command: string): boolean {
   return INPUT_SYNTHESIS_PATTERNS.some(pattern => testBoth(pattern, command))
 }
 
-export function bashCommandMayWrite(command: string): boolean {
+function matchesWritePattern(command: string): boolean {
   const normalized = stripDevNullRedirects(command)
   return BASH_WRITE_PATTERNS.some(pattern => testBoth(pattern, normalized))
+}
+
+export function bashCommandMayWrite(command: string): boolean {
+  return networkFileEffects(command).write || matchesWritePattern(command)
 }
 
 /**
@@ -326,6 +380,8 @@ export function bashCommandMayWrite(command: string): boolean {
  */
 export function isSafeWriteOnly(command: string): boolean {
   const normalized = stripDevNullRedirects(command)
+  const transfer = networkFileEffects(command)
+  if (transfer.write || transfer.upload) return false
   if (RISKY_WRITE_PATTERNS.some(p => testBoth(p, normalized))) return false
   if (DANGEROUS_BASH_PATTERNS.some(p => testBoth(p, normalized))) return false
   return SAFE_WRITE_PATTERNS.some(p => testBoth(p, normalized))
@@ -593,11 +649,16 @@ export function assessToolRisk(
         break
       }
     }
+    const transfer = networkFileEffects(cmd)
+    if (transfer.upload) {
+      reasons.push('network command may upload a local file')
+      level = 'high'
+    }
     if (cmd.includes('curl') && cmd.includes('|')) {
       reasons.push('Pipe from network')
       level = level === 'high' ? 'high' : 'medium'
     }
-    if (bashCommandMayWrite(cmd)) {
+    if (transfer.write || matchesWritePattern(cmd)) {
       reasons.push('bash command may write to filesystem, package state, or git state')
       if (level === 'none') level = 'medium'
     }

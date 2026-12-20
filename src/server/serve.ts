@@ -40,7 +40,6 @@ import { SseConnectionRegistry } from './sse-registry.js'
 import { buildServerEventsRoute } from './server-events-route.js'
 import { buildGreetingRoute } from './greeting-route.js'
 import { buildSettingsIntentRoutes } from './settings-intent-route.js'
-import { isAuthorizedRequest } from './auth.js'
 import { recordRuntimeDiagnostic } from '../utils/runtime-diagnostics.js'
 import { LoopHealthMonitor, LoopStallDetector } from './loop-health.js'
 import { buildScheduleRoutes } from './schedule-routes.js'
@@ -1141,7 +1140,7 @@ export async function runServe(opts: RunServeOptions = {}): Promise<RunningServe
   let whisperEngine: SpeechEngine | null = createSpeechEngineFromEnv()
   Object.assign(routes, buildSpeechRoutes(() => whisperEngine, apiToken, { onModelInstalled: () => { whisperEngine = createSpeechEngineFromEnv(); return whisperEngine !== null } }))
 
-  Object.assign(routes, buildOpenFileRoute(apiToken))
+  Object.assign(routes, buildOpenFileRoute(apiToken, { knownWorkspaces: () => registeredWorkspaces(sharedRuntime.sessions ?? undefined, { includeSessionRoots: true }) }))
 
   // N1: GET /health — sidecar liveness for the desktop crash-reconnect banner.
   // RIVET_VERSION is injected at build time via tsup define (tsup.config.ts) so

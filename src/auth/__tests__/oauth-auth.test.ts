@@ -1,10 +1,12 @@
-import { describe, it, beforeEach, afterEach } from 'node:test'
+import { describe, it, beforeEach, afterEach, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { Server } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { OAuthAuth } from '../oauth-auth.js'
-import type { TokenData } from '../token-store.js'
 import { TokenStore } from '../token-store.js'
 
 describe('OAuthAuth', () => {
@@ -17,6 +19,56 @@ describe('OAuthAuth', () => {
   afterEach(() => {
     rmSync(tmpDir, { recursive: true, force: true })
   })
+
+  // Exercise the real request handler in memory, without binding a port or exchanging a code.
+  function callback(t: TestContext, query: Record<string, string>) {
+    t.mock.method(Server.prototype, 'listen', function (this: Server) { return this })
+    const auth = new OAuthAuth({
+      clientId: 'test-client', tokenEndpoint: 'https://example.invalid', importCliAuth: false,
+    }, tmpDir)
+    const pending = auth['startCallbackServer'](0, 'test-state', 'https://example.invalid')
+    let status = 0
+    let body = ''
+    auth['server']!.emit('request', { url: `/auth/callback?${new URLSearchParams(query)}` }, {
+      writeHead(code: number) { status = code },
+      end(text: string) { body = text },
+    })
+    return { pending, status, body }
+  }
+
+  it('callback escapes provider text in HTML without HTML-encoding the terminal message', async t => {
+    const error = `<denied> & "'`
+    const { pending, status, body } = callback(t, { state: 'test-state', error })
+    await assert.rejects(pending, { message: `OAuth error: ${error}` })
+    assert.equal(status, 400)
+    assert.equal(body, '<h1>Authorization failed: &lt;denied&gt; &amp; &quot;&#39;</h1>')
+  })
+
+  it('callback strips control characters and limits error length in both outputs', async t => {
+    const error = '\r\n\u001b\u009b' + 'a'.repeat(220)
+    const { pending, body } = callback(t, { state: 'test-state', error })
+    await assert.rejects(pending, { message: `OAuth error: ${'a'.repeat(200)}` })
+    assert.equal(body, `<h1>Authorization failed: ${'a'.repeat(200)}</h1>`)
+  })
+
+  it('callback compares matching states with timingSafeEqual and returns the code', async t => {
+    const equal = t.mock.method(crypto, 'timingSafeEqual')
+    syncBuiltinESMExports()
+    t.after(() => { equal.mock.restore(); syncBuiltinESMExports() })
+    const { pending, status } = callback(t, { state: 'test-state', code: 'fixture' })
+    assert.equal(await pending, 'fixture')
+    assert.equal(status, 200)
+    assert.equal(equal.mock.callCount(), 1)
+  })
+
+  for (const state of [undefined, 'other-data', 'short', 'tést-state']) {
+    it(`callback rejects a missing or mismatched state (${state}) before handling the response`, async t => {
+      const { pending, status, body } = callback(t, { code: 'fixture', ...(state === undefined ? {} : { state }) })
+      await assert.rejects(pending, { message: 'OAuth state mismatch' })
+      assert.equal(status, 400)
+      assert.doesNotMatch(body, /fixture/)
+    })
+  }
 
   it('isAuthenticated returns false when no token stored', () => {
     const auth = new OAuthAuth({

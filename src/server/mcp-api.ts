@@ -10,6 +10,7 @@
  */
 import type { RouteHandler } from './index.js'
 import { isAuthorizedRequest } from './auth.js'
+import { isValidProviderId } from '../auth/provider-id.js'
 import { readFileSync } from 'node:fs'
 import { loadConfig, saveConfig, findProjectConfig } from '../config/manager.js'
 import type { McpManager } from '../mcp/manager.js'
@@ -19,7 +20,6 @@ import { serverLogger } from './logger.js'
 import type { Tool } from '../tools/types.js'
 import { findMcpOAuthProvider } from '../mcp/oauth/providers.js'
 import { beginMcpOAuth, loadMcpOAuthToken, revokeMcpOAuth } from '../mcp/oauth/connector.js'
-import type { McpOAuthToken } from '../mcp/oauth/types.js'
 import { isAbsolute } from 'node:path'
 
 function withAuth(handler: RouteHandler, apiToken?: string): RouteHandler {
@@ -109,6 +109,16 @@ export function buildMcpRoutes(
   const getMgr = deps.getMcpManager
   const token = deps.apiToken
 
+  // Authenticate first and validate the raw route segment before any config,
+  // manager or OAuth access. Keep status/list readable for legacy configs.
+  const withServer = (
+    handler: (serverId: string, body: unknown, params: Record<string, string>) => ReturnType<RouteHandler>,
+  ): RouteHandler => withAuth((body, params = {}) => {
+    if (!params.id) return { status: 400, body: { error: 'server id is required' } }
+    if (!isValidProviderId(params.id)) return { status: 400, body: { error: 'Invalid MCP server ID' } }
+    return handler(params.id, body, params)
+  }, token)
+
   /** 在途 OAuth 流程（serverId → 落定状态）。随路由器实例走——桌面 sidecar 单例，
    *  测试里每个 router 各持一份互不串。 */
   const mcpOAuthFlows = new Map<string, { error?: string; doneAt?: number }>()
@@ -178,9 +188,10 @@ export function buildMcpRoutes(
 
     // POST /mcp/servers — add or update an MCP server config.
     'POST /mcp/servers': withAuth(async (body) => {
-      const input = body as Record<string, unknown>
-      const serverId = typeof input.serverId === 'string' ? input.serverId : undefined
+      const input = (body ?? {}) as Record<string, unknown>
+      const serverId = input.serverId
       if (!serverId) return { status: 400, body: { error: 'serverId is required' } }
+      if (!isValidProviderId(serverId)) return { status: 400, body: { error: 'Invalid MCP server ID' } }
 
       const configInput: Record<string, unknown> = {}
       if (typeof input.command === 'string') configInput.command = input.command
@@ -250,20 +261,15 @@ export function buildMcpRoutes(
     // prefill source and custom servers could only be deleted and re-added.
     // env values are returned as stored — local sidecar, same trust domain as
     // the config file itself.
-    'GET /mcp/servers/:id': withAuth((_, params) => {
-      const serverId = params?.id
-      if (!serverId) return { status: 400, body: { error: 'server id is required' } }
+    'GET /mcp/servers/:id': withServer(serverId => {
       const servers = cloneMcpServers()
       const cfg = servers[serverId]
       if (!cfg) return { status: 404, body: { error: `MCP server "${serverId}" not found` } }
       return { status: 200, body: { serverId, ...cfg } }
-    }, token),
+    }),
 
     // DELETE /mcp/servers/:id — remove an MCP server from config.
-    'DELETE /mcp/servers/:id': withAuth(async (_, params) => {
-      const serverId = params?.id
-      if (!serverId) return { status: 400, body: { error: 'server id is required' } }
-
+    'DELETE /mcp/servers/:id': withServer(async serverId => {
       const servers = cloneMcpServers()
       if (!servers[serverId]) {
         return { status: 404, body: { error: `MCP server "${serverId}" not found` } }
@@ -277,13 +283,10 @@ export function buildMcpRoutes(
       }
 
       return { status: 200, body: { ok: true, removed: serverId } }
-    }, token),
+    }),
 
     // POST /mcp/servers/:id/restart — disconnect and reconnect a server.
-    'POST /mcp/servers/:id/restart': withAuth(async (_, params) => {
-      const serverId = params?.id
-      if (!serverId) return { status: 400, body: { error: 'server id is required' } }
-
+    'POST /mcp/servers/:id/restart': withServer(async serverId => {
       const mgr = getMgr()
       if (!mgr) return { status: 503, body: { error: 'MCP manager not initialized' } }
 
@@ -302,14 +305,12 @@ export function buildMcpRoutes(
       } catch (err) {
         return { status: 500, body: { error: (err as Error).message } }
       }
-    }, token),
+    }),
 
     // POST /mcp/servers/:id/approve — issue #215：批准连接级审批。
     // 持久化当前配置的指纹并立即连接；未获批的 server 从不 spawn（见
     // mcp/manager._connectAndDiscover 的门），此路由是唯一的放行口。
-    'POST /mcp/servers/:id/approve': withAuth(async (_, params) => {
-      const serverId = params?.id
-      if (!serverId) return { status: 400, body: { error: 'server id is required' } }
+    'POST /mcp/servers/:id/approve': withServer(async serverId => {
       const cfg = loadConfig().mcp?.servers[serverId]
       if (!cfg) return { status: 404, body: { error: `MCP server "${serverId}" not found` } }
       const mgr = getMgr()
@@ -325,13 +326,11 @@ export function buildMcpRoutes(
       } catch (err) {
         return { status: 500, body: { error: (err as Error).message } }
       }
-    }, token),
+    }),
 
     // POST /mcp/servers/:id/deny — issue #215：拒绝连接级审批。
     // 持久化拒绝并断开已连连接；此后该指纹一律不连，直到再次批准。
-    'POST /mcp/servers/:id/deny': withAuth(async (_, params) => {
-      const serverId = params?.id
-      if (!serverId) return { status: 400, body: { error: 'server id is required' } }
+    'POST /mcp/servers/:id/deny': withServer(async serverId => {
       const cfg = loadConfig().mcp?.servers[serverId]
       if (!cfg) return { status: 404, body: { error: `MCP server "${serverId}" not found` } }
       const mgr = getMgr()
@@ -342,13 +341,10 @@ export function buildMcpRoutes(
       } catch (err) {
         return { status: 500, body: { error: (err as Error).message } }
       }
-    }, token),
+    }),
 
     // GET /mcp/servers/:id/tools — list tools for a specific server.
-    'GET /mcp/servers/:id/tools': withAuth((_, params) => {
-      const serverId = params?.id
-      if (!serverId) return { status: 400, body: { error: 'server id is required' } }
-
+    'GET /mcp/servers/:id/tools': withServer(serverId => {
       const mgr = getMgr()
       if (!mgr) return { status: 503, body: { error: 'MCP manager not initialized' } }
 
@@ -362,7 +358,7 @@ export function buildMcpRoutes(
         }))
 
       return { status: 200, body: { tools: serverTools } }
-    }, token),
+    }),
 
     // GET /tools/disabled — read config-level disabled tools list (session startup reference).
     'GET /tools/disabled': withAuth(() => {
@@ -372,27 +368,22 @@ export function buildMcpRoutes(
     }, token),
 
     // GET /mcp/servers/:id/logs — tail the stderr/event log buffer for a server.
-    'GET /mcp/servers/:id/logs': withAuth((_, params) => {
-      const serverId = params?.id
-      if (!serverId) return { status: 400, body: { error: 'server id is required' } }
+    'GET /mcp/servers/:id/logs': withServer((serverId, _, params) => {
       const mgr = getMgr()
       if (!mgr) return { status: 503, body: { error: 'MCP manager not initialized' } }
-      const tail = Number.parseInt((params as Record<string, string>).tail ?? '200', 10) || 200
+      const tail = Number.parseInt(params.tail ?? '200', 10) || 200
       const lines = mgr.getLogs(serverId, tail)
       return { status: 200, body: { lines, serverId, truncated: lines.length >= tail } }
-    }, token),
+    }),
 
     // POST /mcp/servers/:id/oauth/start — initiate OAuth flow for a preset MCP server.
     // 立即返回 authUrl（前端 openExternal 打开授权页）；回调等待与换 token 在
     // 后台跑，结果经 oauth/status 暴露给轮询方。此前本端点阻塞到流程完成才返回，
     // 而 serveCallback 只把 URL 写 sidecar 的 stderr——桌面端用户永远看不到该开
     // 哪个链接，OAuth 从桌面端实际不可达（2026-10-04 排查：GitHub 预设无法启用）。
-    'POST /mcp/servers/:id/oauth/start': withAuth(async (body, params) => {
-      const serverId = params?.id
-      if (!serverId) return { status: 400, body: { error: 'server id is required' } }
-      const clientId = typeof (body as Record<string, unknown>).clientId === 'string'
-        ? (body as Record<string, unknown>).clientId as string : ''
-      if (!clientId) return { status: 400, body: { error: 'clientId is required' } }
+    'POST /mcp/servers/:id/oauth/start': withServer(async (serverId, body) => {
+      const clientId = (body as Record<string, unknown> | null)?.clientId
+      if (typeof clientId !== 'string' || !clientId) return { status: 400, body: { error: 'clientId is required' } }
       const cfg = loadConfig().mcp?.servers[serverId]
       if (!cfg) return { status: 404, body: { error: `MCP server "${serverId}" not found` } }
       const preset = MCP_PRESETS.find(p => p.id === serverId)
@@ -419,12 +410,10 @@ export function buildMcpRoutes(
       } catch (err) {
         return { status: 500, body: { error: (err as Error).message } }
       }
-    }, token),
+    }),
 
     // GET /mcp/servers/:id/oauth/status — connected（token 落盘且未过期）+ 在途流程状态。
-    'GET /mcp/servers/:id/oauth/status': withAuth((_, params) => {
-      const serverId = params?.id
-      if (!serverId) return { status: 400, body: { error: 'server id is required' } }
+    'GET /mcp/servers/:id/oauth/status': withServer(serverId => {
       const token = loadMcpOAuthToken(serverId)
       const flow = mcpOAuthFlows.get(serverId)
       return {
@@ -437,14 +426,12 @@ export function buildMcpRoutes(
           error: flow?.error,
         },
       }
-    }, token),
+    }),
 
     // DELETE /mcp/servers/:id/oauth — revoke stored token
-    'DELETE /mcp/servers/:id/oauth': withAuth((_, params) => {
-      const serverId = params?.id
-      if (!serverId) return { status: 400, body: { error: 'server id is required' } }
+    'DELETE /mcp/servers/:id/oauth': withServer(serverId => {
       revokeMcpOAuth(serverId)
       return { status: 200, body: { ok: true, serverId } }
-    }, token),
+    }),
   }
 }

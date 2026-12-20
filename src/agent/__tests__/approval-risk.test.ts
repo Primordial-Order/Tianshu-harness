@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { bashGitBypassesScope, isDestructiveGitAction, hasOutOfWorkspaceWriteTarget, matchesDangerousBash, normalizeBashCommand } from '../approval-risk.js'
-import { assessToolRisk, DANGEROUS_BASH_PATTERNS, BASH_WRITE_PATTERNS, bashCommandMayWrite, isSafeWriteOnly, requiresBashWriteApproval, requiresUnconditionalApproval, CONFIDENCE_THRESHOLDS, RISKY_WRITE_PATTERNS, DESTRUCTIVE_EXTENDED_PATTERNS, AVAILABILITY_HAZARD_PATTERNS } from '../approval-risk.js'
+import { assessToolRisk, DANGEROUS_BASH_PATTERNS, BASH_WRITE_PATTERNS, bashCommandMayWrite, isSafeWriteOnly, requiresBashWriteApproval, requiresUnconditionalApproval, RISKY_WRITE_PATTERNS, DESTRUCTIVE_EXTENDED_PATTERNS, AVAILABILITY_HAZARD_PATTERNS } from '../approval-risk.js'
 import type { ContextClaim } from '../../context/claims.js'
 import type { Sensorium } from '../sensorium.js'
 
@@ -360,6 +360,69 @@ describe('BASH_WRITE_PATTERNS — deny bash writes by default', () => {
     assert.ok(bashCommandMayWrite('cat <<EOF > file.txt'))
     assert.ok(bashCommandMayWrite("tee file.txt <<'MARKER'"))
     assert.ok(bashCommandMayWrite("cat > /tmp/test.ts << 'TEST_EOF'"))
+  })
+})
+
+describe('bash file transfer approval', () => {
+  for (const command of [
+    'curl -o ../result.txt https://example.invalid',
+    'curl -fsSLoartifacts/result.txt https://example.invalid',
+    'curl.exe --output="build result.txt" https://example.invalid',
+    'rtk curl --output out/result.txt https://example.invalid',
+    'curl -4Lo out/result.txt https://example.invalid',
+    'curl -O https://example.invalid/result.txt',
+    'mkdir out && curl --remote-name https://example.invalid/result.txt',
+    'wget -O result.txt https://example.invalid',
+    'wget -P out https://example.invalid/result.txt',
+    'tar -xf bundle.tar -C out',
+    'tar -xf bundle.tar',
+    'tar --extract --file bundle.tar',
+    'tar xzf bundle.tar.gz',
+    'unzip bundle.zip -d out',
+    'ln -s original link',
+    'install -m 644 input.txt out/result.txt',
+    'scp input.txt example.invalid:out/',
+    'rsync -a src/ dst/',
+  ]) {
+    it(`classifies a file destination as a risky write: ${command}`, () => {
+      assert.equal(requiresBashWriteApproval('bash', { command }), true)
+      assert.equal(isSafeWriteOnly(command), false)
+    })
+  }
+
+  for (const command of [
+    'curl --data-binary @sample.txt https://example.invalid',
+    'curl -d@sample.txt https://example.invalid',
+    'curl -F "document=@sample file.txt" https://example.invalid',
+    'curl -sTsample.txt https://example.invalid',
+    'curl --upload-file=sample.txt https://example.invalid',
+    'wget --post-file=sample.txt https://example.invalid',
+    'wget --body-file sample.txt https://example.invalid',
+  ]) {
+    it(`requires explicit approval for local file input: ${command}`, () => {
+      assert.equal(matchesDangerousBash(command), true)
+      const risk = assessToolRisk('bash', { command })
+      assert.equal(risk.level, 'high')
+      assert.ok(risk.reasons.some(r => /upload/i.test(r)))
+    })
+  }
+
+  it('keeps stdout-only reads, literal data and archive listings out of file transfer approval', () => {
+    for (const command of [
+      'curl -fsSL https://example.invalid/index',
+      'curl -I https://example.invalid',
+      'curl -XPOST https://example.invalid',
+      'curl -s https://example.invalid/@scope/pkg',
+      'curl https://example.invalid | grep -o pattern',
+      'curl --data hello https://example.invalid',
+      'rg wget README.md',
+      'tar -tf bundle.tar',
+      'unzip -l bundle.zip',
+      'rg "curl -o" README.md',
+    ]) {
+      assert.equal(bashCommandMayWrite(command), false, command)
+      assert.equal(matchesDangerousBash(command), false, command)
+    }
   })
 })
 

@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from 'node:http'
 import undici from 'undici'
 import { generatePKCE, buildAuthorizeUrl } from '../../auth/oauth.js'
+import { oauthCallbackFailure, sanitizeProviderText } from '../../auth/oauth-callback.js'
 import { TokenStore, type TokenData } from '../../auth/token-store.js'
 import { shouldRefresh } from '../../auth/refresh.js'
 import { rivetHome } from '../../config/paths.js'
@@ -257,34 +258,16 @@ function handleCallbackRequest(req: IncomingMessage, res: ServerResponse): void 
   }
 
   if (!code) {
-    // issue #123 — error 由 provider 提供，裸插进 HTML 会让回调页反射执行脚本
-    // （loopback 源上的 XSS）；展示前必须转义。同一个原值还会进 Error 文案流向
-    // 终端/TUI，那条路 escapeHtml 管不着，故先在源头净化一次、两个 sink 共用。
-    const providerError = sanitizeProviderText(url.searchParams.get('error') ?? 'unknown')
-    res.writeHead(400, { 'Content-Type': 'text/html' })
-    res.end(`<h1>Authorization failed: ${escapeHtml(providerError)}</h1>`)
-    pending.reject(new Error(`OAuth error: ${providerError}`))
+    const { html, error } = oauthCallbackFailure(url.searchParams.get('error'))
+    res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end(html)
+    pending.reject(error)
     return
   }
 
   res.writeHead(200, { 'Content-Type': 'text/html' })
   res.end('<h1>MCP connected — you can close this tab</h1>')
   pending.resolve(code)
-}
-
-/** HTML 转义（issue #123）：回调页只应输出纯文本错误码，provider 提供的字符串
- *  在插值进 HTML 前都必须过这里。 */
-function escapeHtml(s: string): string {
-  const map: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
-  return s.replace(/[&<>"']/g, c => map[c] ?? c)
-}
-
-/** provider 提供的文本（error 码）在进任何 sink 之前的净化：剥掉 C0/C1 控制字符
- *  （ESC 是 ANSI 序列的起点，\r 能在终端里抹掉已写的行），并截断到合理长度。
- *  与 escapeHtml 职责不同、必须叠加：HTML 侧防的是标签/属性逃逸，这里防的是
- *  终端/TUI 侧的序列注入——同一个原值同时流向这两个 sink。 */
-function sanitizeProviderText(raw: string, maxLength = 200): string {
-  return raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, maxLength)
 }
 
 /** Wait for an OAuth callback on the shared redirect server.

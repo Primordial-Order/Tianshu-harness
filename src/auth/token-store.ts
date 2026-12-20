@@ -1,6 +1,8 @@
-import { mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs'
-import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 
+import { isValidProviderId } from './provider-id.js'
 import { createSecretCipher, decodeSecret, encodeSecret, type SecretCipher } from './secure-store.js'
 
 /**
@@ -79,17 +81,28 @@ export interface TokenData {
  * docs/security/pro-hardening.md 向量⑥。
  */
 export class TokenStore {
-  private filePath: string
-  private cipher: SecretCipher
+  private readonly baseDir: string
+  private readonly filePath: string
+  private readonly cipher: SecretCipher
 
-  constructor(private baseDir: string, provider: string, cipher?: SecretCipher) {
-    this.filePath = join(baseDir, `${provider}.json`)
-    this.cipher = cipher ?? createSecretCipher(baseDir)
+  constructor(baseDir: string, provider: string, cipher?: SecretCipher) {
+    if (!isValidProviderId(provider)) throw new Error('Invalid provider identifier')
+    this.baseDir = resolve(baseDir)
+    this.filePath = resolve(this.baseDir, `${provider}.json`)
+    if (dirname(this.filePath) !== this.baseDir) throw new Error('Invalid provider path')
+    this.cipher = cipher ?? createSecretCipher(this.baseDir)
   }
 
   load(): TokenData | null {
     try {
-      const raw = readFileSync(this.filePath, 'utf-8')
+      if (!lstatSync(this.filePath).isFile()) return null
+      const fd = openSync(this.filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
+      let raw: string
+      try {
+        const file = fstatSync(fd)
+        if (!file.isFile() || file.nlink !== 1) return null
+        raw = readFileSync(fd, 'utf8')
+      } finally { closeSync(fd) }
       const plain = decodeSecret(this.cipher, raw)
       if (plain === null) return null
       return JSON.parse(plain) as TokenData
@@ -100,9 +113,16 @@ export class TokenStore {
 
   save(data: TokenData): void {
     mkdirSync(this.baseDir, { recursive: true })
-    const tmpPath = `${this.filePath}.tmp`
-    writeFileSync(tmpPath, encodeSecret(this.cipher, JSON.stringify(data, null, 2)), { mode: 0o600 })
-    renameSync(tmpPath, this.filePath)
+    const encoded = encodeSecret(this.cipher, JSON.stringify(data, null, 2))
+    const tmpPath = join(this.baseDir, `.${randomUUID()}.tmp`)
+    const fd = openSync(tmpPath, 'wx', 0o600)
+    try {
+      try { writeFileSync(fd, encoded) } finally { closeSync(fd) }
+      renameSync(tmpPath, this.filePath)
+    } catch (error) {
+      try { unlinkSync(tmpPath) } catch { /* preserve the original failure */ }
+      throw error
+    }
   }
 
   clear(): void {

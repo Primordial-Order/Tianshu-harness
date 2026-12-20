@@ -2670,6 +2670,40 @@ describe('executeToolUse', () => {
     assert.equal((result.toolResult as any).is_error, false)
   })
 
+  for (const [command, sandbox] of [
+    ['curl -o ../result.txt https://example.invalid', false],
+    ['curl --output "out/result.txt" https://example.invalid', false],
+    ['mkdir out && curl -sLO https://example.invalid/result.txt', false],
+    ['curl --data-binary @sample.txt https://example.invalid', false],
+    ['curl -F document=@sample.txt https://example.invalid', true],
+    ['wget --post-file=sample.txt https://example.invalid', true],
+  ] as const) {
+    it(`file transfer approval precedes dispatch in auto-safe (sandbox=${sandbox}): ${command}`, async t => {
+      const prev = process.env.RIVET_SANDBOX
+      process.env.RIVET_SANDBOX = '1'
+      _setSandboxBackendForTest(sandbox ? 'seatbelt' : 'none')
+      t.after(() => {
+        if (prev === undefined) delete process.env.RIVET_SANDBOX
+        else process.env.RIVET_SANDBOX = prev
+        _resetSandboxBackendCache()
+      })
+      for (const approved of [false, true]) {
+        const deps = makeDeps({
+          getSensorium: () => ({ momentum: 0.8, pressure: 0.2, confidence: 0.95, complexity: 0.2, freshness: 0.9, stability: 0.9 }),
+        })
+        deps.config.approvalMode = 'auto-safe'
+        const events: string[] = []
+        deps.config.toolRegistry.execute = async () => { events.push('execute'); return { content: 'mock', isError: false } }
+        const callbacks = { ...noopCallbacks, onApprovalRequired: async () => { events.push('ask'); return approved } }
+        const result = await executeToolUse(
+          { id: `transfer-${approved}`, name: 'bash', input: { command } }, deps, callbacks as any, 1, false,
+        )
+        assert.deepEqual(events, approved ? ['ask', 'execute'] : ['ask'])
+        assert.equal((result.toolResult as any).is_error, !approved)
+      }
+    })
+  }
+
   it('requires approval for risky bash writes (rm) when NO sandbox boundary is active (fail-closed)', async () => {
     // Without a kernel sandbox risky writes (rm/mv/git) could escape the workspace,
     // so the approval gate must stay closed even at high confidence.
@@ -3575,6 +3609,7 @@ describe('executeToolUse', () => {
       { id: 'tu-headless-deny', name: 'some_gated_tool', input: {} },
       deps, callbacks as any, 1, false,
     )
+    assert.equal(approvalCalls, 1)
     assert.equal(executed, false, 'gated non-write tool must not execute')
     const content = (result.toolResult as any).content as string
     assert.equal((result.toolResult as any).is_error, true)

@@ -1,22 +1,81 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { buildMcpRoutes, detectStrippedProjectMcp } from '../mcp-api.js'
+import { createRouter } from '../index.js'
 
 function withTempHome(fn: (home: string) => Promise<void>): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'mcp-config-'))
   const prev = process.env.RIVET_HOME
+  const prevStore = process.env.RIVET_TOKEN_STORE
   process.env.RIVET_HOME = dir
+  process.env.RIVET_TOKEN_STORE = 'local-key'
   return fn(dir).finally(() => {
     if (prev === undefined) delete process.env.RIVET_HOME
     else process.env.RIVET_HOME = prev
+    if (prevStore === undefined) delete process.env.RIVET_TOKEN_STORE
+    else process.env.RIVET_TOKEN_STORE = prevStore
     rmSync(dir, { recursive: true, force: true })
   })
 }
 
 const AUTH = { authorization: 'Bearer tok' }
+
+test('MCP server IDs are validated before registration persists a config', async () => {
+  await withTempHome(async home => {
+    const router = createRouter(buildMcpRoutes(() => null, 'tok'))
+    for (const serverId of ['bad name', 'one/two', 'one\\two', '.', '..', 'a..b', 'file:', 'CON', 'NUL.json', 'a'.repeat(201), 42]) {
+      const res = await router('POST', '/mcp/servers', { serverId, command: 'fixture', disabled: true }, AUTH)
+      assert.equal(res.status, 400, String(serverId))
+    }
+    assert.equal(existsSync(join(home, 'config.json')), false)
+    const serverId = 'Example.io_v1-2'
+    const added = await router('POST', '/mcp/servers', { serverId, command: 'fixture', disabled: true }, AUTH)
+    assert.equal(added.status, 200)
+    assert.equal((await router('GET', '/mcp/servers/' + serverId, {}, AUTH)).status, 200)
+  })
+})
+
+for (const method of ['GET', 'DELETE']) {
+  test('MCP OAuth ' + method + ' checks the server ID after authentication', async () => {
+    await withTempHome(async () => {
+      const router = createRouter(buildMcpRoutes(() => null, 'tok'))
+      const path = (id: string) => '/mcp/servers/' + id + (method === 'GET' ? '/oauth/status' : '/oauth')
+      assert.equal((await router(method, path('one\\two'), {}, {})).status, 401)
+      for (const id of ['one\\two', 'one%5Ctwo', 'a..b']) {
+        const res = await router(method, path(id), {}, AUTH)
+        assert.equal(res.status, 400)
+      }
+      assert.equal((await router(method, path('Example.io_v1-2'), {}, AUTH)).status, 200)
+    })
+  })
+}
+
+test('all MCP server routes reject invalid IDs before consulting a manager', async () => {
+  await withTempHome(async () => {
+    const routes = buildMcpRoutes(() => { throw new Error('unexpected manager access') }, 'tok')
+    for (const [route, handler] of Object.entries(routes)) {
+      if (!route.includes('/mcp/servers/:id')) continue
+      const res = await handler({ clientId: 'fixture' }, { id: 'invalid id' }, AUTH)
+      assert.equal(res.status, 400, route)
+    }
+  })
+})
+
+test('MCP status still lists legacy IDs without authorizing them for OAuth', async () => {
+  await withTempHome(async home => {
+    const servers = { 'old name': { command: 'fixture' }, current: { command: 'fixture' } }
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ mcp: { servers } }))
+    const router = createRouter(buildMcpRoutes(() => null, 'tok'))
+    const res = await router('GET', '/mcp/status?cwd=' + encodeURIComponent(home), {}, AUTH)
+    assert.equal(res.status, 200)
+    const entries = (res.body as { servers: Array<{ serverId: string }> }).servers
+    assert.deepEqual(entries.map(s => s.serverId).sort(), ['current', 'old name'])
+    assert.equal((await router('GET', '/mcp/servers/old%20name/oauth/status', {}, AUTH)).status, 400)
+  })
+})
 
 /** Seed a config with one stdio server + one url server, return the routes. */
 async function setupWithServers() {

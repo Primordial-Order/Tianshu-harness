@@ -1,8 +1,9 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { join } from 'node:path'
 import type { AuthProvider } from './types.js'
 import { generatePKCE, buildAuthorizeUrl } from './oauth.js'
+import { oauthCallbackFailure } from './oauth-callback.js'
 import { TokenStore, type TokenData } from './token-store.js'
 import { readCodexCliToken, isCodexCliImportSkipped, clearCodexCliImportSkip, codexAccountId } from './codex-cli-auth.js'
 import { shouldRefresh } from './refresh.js'
@@ -172,9 +173,10 @@ export class OAuthAuth implements AuthProvider {
         }
 
         const code = url.searchParams.get('code')
-        const returnedState = url.searchParams.get('state')
+        const returned = Buffer.from(url.searchParams.get('state') ?? '')
+        const expected = Buffer.from(expectedState)
 
-        if (returnedState !== expectedState) {
+        if (!returned.length || returned.length !== expected.length || !timingSafeEqual(returned, expected)) {
           res.writeHead(400, { 'Content-Type': 'text/html' })
           res.end('<h1>State mismatch — possible CSRF</h1>')
           server.close()
@@ -185,13 +187,13 @@ export class OAuthAuth implements AuthProvider {
         }
 
         if (!code) {
-          const error = url.searchParams.get('error') ?? 'unknown'
-          res.writeHead(400, { 'Content-Type': 'text/html' })
-          res.end(`<h1>Authorization failed: ${error}</h1>`)
+          const { html, error } = oauthCallbackFailure(url.searchParams.get('error'))
+          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' })
+          res.end(html)
           server.close()
           clearTimeout(timeout)
           settled = true
-          reject(new Error(`OAuth error: ${error}`))
+          reject(error)
           return
         }
 
