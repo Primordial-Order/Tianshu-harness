@@ -4,11 +4,13 @@
 
 ## 报告漏洞 · Reporting a Vulnerability
 
-请**不要**通过公开 issue 报告安全漏洞。
-Please do **not** report security vulnerabilities through public issues.
+[通过 GitHub 私密报告漏洞](https://github.com/Primordial-Order/Tianshu-harness/security/advisories/new)，或发邮件至 [huiliyi37@gmail.com](mailto:huiliyi37@gmail.com)。请勿在公开 Issue 或 PR 中披露漏洞细节。
 
-优先使用 GitHub 私密漏洞报告(仓库 Security 标签页 → Report a vulnerability),我们会在 72 小时内响应。
-Use GitHub's private vulnerability reporting (Security tab → Report a vulnerability). We aim to respond within 72 hours.
+请提供受影响的版本或提交号、可能的影响和最简复现步骤，并移除凭据及个人信息。我们力争在 72 小时内回复。
+
+[Report a vulnerability privately on GitHub](https://github.com/Primordial-Order/Tianshu-harness/security/advisories/new) or email [huiliyi37@gmail.com](mailto:huiliyi37@gmail.com). Please keep vulnerability details out of public issues and pull requests.
+
+Include the affected version or commit, potential impact, and minimal steps to reproduce. Remove credentials and personal information before sending. We aim to respond within 72 hours.
 
 ## 受支持版本 · Supported Versions
 
