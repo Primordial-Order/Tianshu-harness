@@ -76,7 +76,7 @@ async function classifyStalePaths(cwd: string, files: string[], signal?: AbortSi
   }
   if (missing.length === 0) return { addable, stale: [] }
   const ls = await runGit(cwd, ['--literal-pathspecs', 'ls-files', '-z', '--', ...missing], signal)
-  const inIndex = new Set(ls.ok ? ls.output.split('\0').filter(Boolean) : [])
+  const inIndex = new Set(ls.ok ? (ls.stdout ?? '').split('\0').filter(Boolean) : [])
   const stale: string[] = []
   for (const f of missing) {
     if (inIndex.has(f)) addable.push(f) // deletion not yet staged — git add stages it
@@ -152,8 +152,8 @@ export async function commitScopedFiles(input: ScopedCommitInput): Promise<Scope
   const staged = await runGit(input.cwd, ['--literal-pathspecs', 'diff', '--cached', '--name-only', '-z', '--', ...addable], signal)
   const unstaged = await runGit(input.cwd, ['--literal-pathspecs', 'diff', '--name-only', '-z', '--', ...addable], signal)
   if (!staged.ok || !unstaged.ok) return { ok: false, reason: 'index-unreadable', output: 'Cannot verify selected index contents.' }
-  const unstagedPaths = new Set(unstaged.output.split('\0').filter(Boolean))
-  if (staged.output.split('\0').some(file => unstagedPaths.has(file))) {
+  const unstagedPaths = new Set((unstaged.stdout ?? '').split('\0').filter(Boolean))
+  if ((staged.stdout ?? '').split('\0').some(file => unstagedPaths.has(file))) {
     return { ok: false, reason: 'partially-staged', output: 'Selected file is partially staged. Separate its hunks or explicitly commit the reviewed index in Git; no files were staged.' }
   }
 

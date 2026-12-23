@@ -71,7 +71,7 @@ describe('commitScopedFiles', () => {
   // pathspec 字面化（安全审计 2026-11-09 实证）：归属文件名本身含 glob 字符
   // 时，旧实现 `git add -- 'foo*'` 会把 foo1.txt、foo2.txt 一并暂存，
   // commit --only 同理越界。--literal-pathspecs 后只动字面文件。
-  it('glob 文件名不扩大暂存/提交范围（pathspec 字面化）', async () => {
+  it('glob 文件名不扩大暂存/提交范围（pathspec 字面化）', { skip: process.platform === 'win32' }, async () => {
     writeFileSync(join(TMP, 'foo1.txt'), 'base 1')
     writeFileSync(join(TMP, 'foo2.txt'), 'base 2')
     writeFileSync(join(TMP, 'foo*'), 'base star')

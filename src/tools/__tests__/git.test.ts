@@ -110,7 +110,7 @@ describe('GIT_TOOL', () => {
   // pathspec 字面化（安全审计 2026-11-09 实证）：归属文件名本身含 glob 字符
   // 时，`git add -- 'foo*'` 会把 foo1.txt、foo2.txt 一并暂存，commit --only
   // 同理越界。--literal-pathspecs 后只动字面文件。
-  it('commits only the literal file when an owned filename contains glob characters', async () => {
+  it('commits only the literal file when an owned filename contains glob characters', { skip: process.platform === 'win32' }, async () => {
     writeFileSync(join(TMP, 'foo1.txt'), 'base 1')
     writeFileSync(join(TMP, 'foo2.txt'), 'base 2')
     writeFileSync(join(TMP, 'foo*'), 'base star')
@@ -140,7 +140,7 @@ describe('GIT_TOOL', () => {
     assert.match(status, / M foo2\.txt/)
   })
 
-  it('stashes only the literal file when an owned filename contains glob characters', async () => {
+  it('stashes only the literal file when an owned filename contains glob characters', { skip: process.platform === 'win32' }, async () => {
     writeFileSync(join(TMP, 'foo1.txt'), 'base 1')
     writeFileSync(join(TMP, 'foo2.txt'), 'base 2')
     writeFileSync(join(TMP, 'foo*'), 'base star')
@@ -775,7 +775,7 @@ describe('isPathClean — v2 claim-lease 的工作区干净判据', () => {
   // 字符的文件名时，旧探测会把模式展开——`foo*` 命中脏的 foo1.txt 而误报
   // 不干净，`:(exclude)*` 则排除一切而误报干净（L3 守卫被绕过）。
   // --literal-pathspecs 后只按字面文件名判定。
-  it('glob 文件名按字面判定——同模式的脏文件不干扰', async () => {
+  it('glob 文件名按字面判定——同模式的脏文件不干扰', { skip: process.platform === 'win32' }, async () => {
     initRepo()
     writeFileSync(join(dir, 'foo1.txt'), 'hello')
     writeFileSync(join(dir, 'foo*'), 'star')
