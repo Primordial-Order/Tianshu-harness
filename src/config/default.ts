@@ -1,4 +1,5 @@
 import type { Config } from './schema.js'
+import { DEFAULT_APPROVAL_MODE } from './approval-mode.js'
 import { cloneProviderPreset } from './provider-presets.js'
 import { READ_CONCURRENCY } from './read-concurrency.js'
 
@@ -71,7 +72,7 @@ export const DEFAULT_CONFIG: Config = {
     },
   },
   agent: {
-    approval: 'suggest',
+    approval: DEFAULT_APPROVAL_MODE,
     unsandboxed: false,
     maxTurns: 200,
     mode: 'code',

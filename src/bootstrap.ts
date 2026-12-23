@@ -1258,7 +1258,7 @@ export function createAgentRuntime(deps: {
     // Downward trust delegation: a primary running dangerously-skip-permissions
     // opted out of all prompts, so its workers inherit that. Any other mode is
     // ignored downstream — workers rely on headless approval semantics instead.
-    parentApprovalMode: config.agent.approval as import('./agent/loop-types.js').ApprovalMode,
+    parentApprovalMode: config.agent.approval,
     // D8 L2：计划约束兜底注入——objective 里带 .md 路径时自动解析反目标与待验证假设，
     // 注入 worker 工单。best-effort，任何异常降级为空，绝不阻断派发。
     getPlanConstraints: objective =>

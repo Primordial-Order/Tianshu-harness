@@ -1626,6 +1626,19 @@ describe('/permission', () => {
     assert.ok(entries[0]!.includes('当前权限: 监督 (manual)'), entries[0])
   })
 
+  it('reports auto-safe for missing or legacy approval modes', async () => {
+    for (const approvalMode of [undefined, 'suggest']) {
+      const entries: string[] = []
+      const ctx = makeCtx({
+        parts: ['/permission', 'status'],
+        pushStatic: entry => entries.push(entry.content),
+      })
+      Object.assign(ctx.agent.config, { approvalMode })
+      await handleSlashCommand(ctx)
+      assert.match(entries[0]!, /\(auto-safe\)/)
+    }
+  })
+
   it('quick-switch to manual persists as default', async () => {
     let mode: string | null = null
     let autoSafe: boolean | null = null

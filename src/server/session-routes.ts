@@ -62,7 +62,7 @@ import type { RuntimeSessionManager, SessionArchiveEventRef, SessionArchiveRef }
 import { buildSessionSnapshot, isImportableSnapshot } from './session-snapshot.js'
 import type { Artifact } from '../artifact/types.js'
 import type { SessionRegistry } from '../agent/session-registry.js'
-import type { ApprovalMode } from '../agent/loop-types.js'
+import { isApprovalMode } from '../config/approval-mode.js'
 import type { ReasoningEffort } from '../agent/auto-reasoning.js'
 import type { PlanDocument } from '../plan/plan-store.js'
 import type { Config } from '../config/schema.js'
@@ -132,13 +132,6 @@ type SessionRouteDependencies = {
 
 /** Cap on a single CI check log payload returned to the desktop (tail-kept). */
 const MAX_CHECK_LOG_CHARS = 200_000
-
-/** S — accepted autonomy levels for per-session approval-mode overrides. */
-const APPROVAL_MODES: ReadonlySet<ApprovalMode> = new Set<ApprovalMode>([
-  'auto-accept', 'auto-safe', 'manual', 'dangerously-skip-permissions',
-])
-const isApprovalMode = (v: unknown): v is ApprovalMode =>
-  typeof v === 'string' && APPROVAL_MODES.has(v as ApprovalMode)
 
 /** Reasoning-effort levels accepted at session creation (same set as POST /sessions/:id/effort). */
 const REASONING_EFFORTS: ReadonlySet<string> = new Set(['off', 'low', 'medium', 'high', 'max', 'auto'])
@@ -385,7 +378,7 @@ export function buildSessionRoutes(
         promptText,
         // P1 — 显式关联已有 Mission（桌面端「同任务再开一个会话」）。
         missionId: typeof data.missionId === 'string' && data.missionId.trim() ? data.missionId : undefined,
-        approvalMode: data.approvalMode as ApprovalMode | undefined,
+        approvalMode: data.approvalMode,
         isolatedWorktree: data.isolatedWorktree === true,
         model: typeof data.model === 'string' && data.model.trim() ? data.model.trim() : undefined,
         domain: typeof data.domain === 'string' && data.domain.trim() ? data.domain.trim() : undefined,

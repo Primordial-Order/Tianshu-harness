@@ -940,7 +940,7 @@ export async function runServe(opts: RunServeOptions = {}): Promise<RunningServe
   const sessions = new RuntimeSessionManager({
     runLedger: ownsSessionStore ? new RunLedger(join(desktopDir(), 'run-ledgers')) : undefined,
     recoveryJournal,
-    globalApprovalMode: ctx.config.agent.approval as import('../agent/loop-types.js').ApprovalMode,
+    globalApprovalMode: ctx.config.agent.approval,
     createAgent: executionBackend.createAgent,
     defaultCwd: process.cwd(),
     persistence,
@@ -1071,9 +1071,9 @@ export async function runServe(opts: RunServeOptions = {}): Promise<RunningServe
     // agent 广播新档——否则 UI 显示「完全读写」而 agent 按启动旧档询问。
     onApprovalConfigChanged: (approval) => {
       try {
-        ;(ctx.config.agent as { approval: string }).approval = approval
+        ctx.config.agent.approval = approval
       } catch { /* 快照形态异常时跳过，广播兜底仍生效 */ }
-      try { sessions.applyGlobalApprovalMode(approval as Parameters<typeof sessions.applyGlobalApprovalMode>[0]) } catch { /* non-fatal */ }
+      try { sessions.applyGlobalApprovalMode(approval) } catch { /* non-fatal */ }
     },
     // provider/密钥/默认模型写盘 → 启动快照原地刷新：「替换 key」与「env 压新
     // inline key」对新解析（switchModel / 新会话 / reload 兜底）即刻生效。

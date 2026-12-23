@@ -150,6 +150,7 @@ import { writeFileSync, mkdirSync, existsSync, readFileSync, rmSync, statSync } 
 import { extractRegressionInventory } from './regression-inventory.js'
 import { extractPlanConstraints, planRefFor, renderPlanConstraints, formatActivePlanPointer } from './plan-constraints.js'
 import type { ApprovalMode, AgentConfig, AgentCallbacks } from './loop-types.js'
+import { resolveApprovalMode } from '../config/approval-mode.js'
 import type { PermissionAllowRule, PermissionOverlay } from './permissions.js'
 import { createPermissionOverlay } from './permissions.js'
 import { recordToolHistory, RECENT_TOOL_HISTORY_CAP } from "./tool-history-recorder.js";
@@ -1480,11 +1481,11 @@ export class AgentLoop {
   }
 
   setApprovalMode(mode: ApprovalMode): void {
-    this.config.approvalMode = mode
+    this.config.approvalMode = resolveApprovalMode(mode)
     // Mirror into the prompt engine so the permission note tracks the live mode.
     // The note lives in the dynamic appendix — the frozen base is untouched, so
     // a mid-session toggle costs one appendix delta, not a full prefix rebuild.
-    this.config.promptEngine.setApprovalMode(mode)
+    this.config.promptEngine.setApprovalMode(this.config.approvalMode)
   }
 
   /** C3 — current checkpoint interval for status displays. */

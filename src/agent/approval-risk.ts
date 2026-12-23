@@ -305,12 +305,13 @@ interface NetworkFileEffects { write: boolean; upload: boolean }
 
 function checkCurlArgument(arg: string, effects: NetworkFileEffects): void {
   if (CURL_OUTPUT.test(arg)) effects.write = true
-  if (/^--upload-file(?:=|$)/.test(arg) || arg.includes('@') || arg.includes('=<')) effects.upload = true
+  // A curl config can supply file inputs. Never open it to decide whether to ask.
+  if (/^--(?:upload-file|config)(?:=|$)/.test(arg) || arg.includes('@') || arg.includes('=<')) effects.upload = true
   // 短选项可合写。带值选项消费余下字符，例如 -XPOST 的值不能拆成 -O、-T。
   if (!arg.startsWith('-') || arg.startsWith('--')) return
   for (const option of arg.slice(1)) {
     if (option === 'o' || option === 'O') effects.write = true
-    if (option === 'T') effects.upload = true
+    if (option === 'T' || option === 'K') effects.upload = true
     if (CURL_SHORT_WITH_VALUE.has(option)) break
   }
 }
@@ -482,6 +483,8 @@ export function requiresBashWriteApproval(toolName: string, input: Record<string
  * 普通动作的逐应用 fail-closed 不再依赖调用方记得读工具签名。
  */
 export function requiresUnconditionalApproval(toolName: string, input: Record<string, unknown>): boolean {
+  // Neither a write sandbox nor a general bash grant authorizes local file uploads.
+  if (toolName === 'bash') return typeof input.command === 'string' && networkFileEffects(input.command).upload
   if (toolName === 'request_path_access') return true
   // skill_runtime 源码构建安装（issue #523）：从 sdist 编译拉取构建链、跑
   // setup.py 任意代码——allow 规则/sensorium/auto-safe 均不得豁免，仅 yolo 可跳。
@@ -565,7 +568,8 @@ export function assessToolRisk(
   // Arbitrary-JS / endpoint-takeover surface — double insurance alongside the
   // pipeline's unconditional approval gate (auto-safe asks on high risk even
   // if the hard gate were ever bypassed).
-  if (requiresUnconditionalApproval(toolName, input)) {
+  // Bash reports the specific file transfer risk below.
+  if (toolName !== 'bash' && requiresUnconditionalApproval(toolName, input)) {
     reasons.push('arbitrary JS in the user browser / DevTools endpoint takeover')
     level = 'high'
   }

@@ -11,6 +11,8 @@ export type { ProviderRetryConfig } from './retry-schema.js'
 import { THEME_NAMES } from '../tui/theme.js'
 import { MIN_MAX_EVENTS_DISK_BYTES, MIN_MAX_LOADED_SESSIONS, MIN_IDLE_AGENT_TTL_MS } from './runtime-lean.js'
 import { READ_CONCURRENCY } from './read-concurrency.js'
+import { APPROVAL_MODES } from '../server/protocol.js'
+import { DEFAULT_APPROVAL_MODE, resolveApprovalMode } from './approval-mode.js'
 /**
  * Capability override fields valid at BOTH provider and model level — pure
  * semantics about the model's reasoning behavior. All optional: when absent,
@@ -410,8 +412,12 @@ export const councilConfigSchema = z.object({
   seats: z.array(councilSeatConfigSchema).default([]),
 }).default({})
 export type CouncilConfig = z.infer<typeof councilConfigSchema>
+// Older installations persisted "suggest" even when the user never selected a
+// mode. Accept it only as input, so all config layers yield a runtime mode.
+export const approvalModeSchema = z.enum([...APPROVAL_MODES, 'suggest']).transform(resolveApprovalMode)
+
 export const agentSchema = z.object({
-  approval: z.enum(['auto-accept', 'auto-safe', 'suggest', 'manual', 'dangerously-skip-permissions']).default('auto-safe'),
+  approval: approvalModeSchema.default(DEFAULT_APPROVAL_MODE),
   /** 关写沙箱——完全权限档（approval 仍为 dangerously-skip-permissions 但
    *  写边界不做限制）。默认 false；桌面端选「完全权限」时写入 true。 */
   unsandboxed: z.boolean().default(false),

@@ -105,6 +105,7 @@ function makeExecDeps(permissions: Record<string, unknown>) {
   const deps = makeDeps({
     config: {
       ...makeDeps().config,
+      approvalMode: 'manual',
       permissions,
       toolRegistry: {
         execute: async () => { executed = true; return { content: 'ok', isError: false } },

@@ -191,7 +191,9 @@ RIVET_SANDBOX=0 rivet
 
 ## 3. 审批模式与规则
 
-天枢的审批配置位于 `~/.rivet/config.json` 或项目 `.rivet-config.json` 的 `agent.approval` 字段。
+天枢从用户配置 `~/.rivet/config.json` 的 `agent.approval` 读取审批模式。项目配置不能覆盖这个字段。
+
+未设置时使用 `auto-safe`。旧配置中的 `suggest` 也按 `auto-safe` 生效，下次保存用户配置时写入新名称。其他有效档位保持原值。
 
 ### 3.1 审批模式
 
@@ -199,7 +201,6 @@ RIVET_SANDBOX=0 rivet
 |------|------|
 | `auto-safe`（默认） | 低风险/无风险工具自动执行；高风险命令弹审批 |
 | `manual` | 任何需要审批的工具都弹窗确认 |
-| `suggest` | 只给出建议，不阻塞执行 |
 | `auto-accept` | 自动批准常规审批请求 |
 | `dangerously-skip-permissions` | 跳过所有交互式审批弹窗 |
 

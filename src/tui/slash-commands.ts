@@ -37,6 +37,8 @@ import { createLogEntry, type LogEntry } from './log-state.js'
 import { getPaletteCommands } from './command-palette.js'
 import { handleYoloToggle } from './yolo-toggle.js'
 import { resolveMaxTurns } from '../agent/turn-budget-policy.js'
+import { isApprovalMode, resolveApprovalMode } from '../config/approval-mode.js'
+import { APPROVAL_MODES, type ApprovalMode } from '../server/protocol.js'
 import { openInEditor } from './external-editor.js'
 import { formatMissionStrip } from './mission.js'
 import { PANEL_LABELS, PANELS, type Panel } from './cockpit/types.js'
@@ -1492,12 +1494,7 @@ const TUI_SLASH_COMMANDS: readonly TuiSlashCommandDef[] = [
       const { parts, agent, pushStatic, setIsStreaming } = ctx
       const sub = parts[1]?.toLowerCase()
 
-      const VALID_MODES = ['auto-accept', 'auto-safe', 'manual', 'dangerously-skip-permissions'] as const
-      type RuntimeMode = typeof VALID_MODES[number]
-      function isRuntimeMode(m: string): m is RuntimeMode {
-        return (VALID_MODES as readonly string[]).includes(m)
-      }
-      const MODE_LABELS: Record<RuntimeMode, string> = {
+      const MODE_LABELS: Record<ApprovalMode, string> = {
         'auto-accept': 'auto-accept — 自动接受低风险工具调用',
         'auto-safe': 'auto-safe — 低/无风险自动过，高风险仍弹确认',
         'manual': 'manual — 所有需 approval 的工具都弹确认',
@@ -1533,7 +1530,7 @@ const TUI_SLASH_COMMANDS: readonly TuiSlashCommandDef[] = [
         const bashDeny = [...(cfg?.bash?.denylist ?? []), ...(overlay?.bashDeny ?? [])]
 
         const lines: string[] = []
-        const currentMode = agent.config.approvalMode ?? 'manual'
+        const currentMode = resolveApprovalMode(agent.config.approvalMode)
         const currentLabel = formatPermissionLabel(currentMode)
         lines.push(`当前权限: ${currentLabel} (${currentMode})`)
         lines.push('')
@@ -1651,8 +1648,8 @@ const TUI_SLASH_COMMANDS: readonly TuiSlashCommandDef[] = [
 
       if (sub === 'mode') {
         const mode = parts[2]
-        if (!mode || !isRuntimeMode(mode)) {
-          pushStatic(createLogEntry({ type: 'system', content: `用法: /permission mode <${VALID_MODES.join('|')}>`, isError: true }))
+        if (!isApprovalMode(mode)) {
+          pushStatic(createLogEntry({ type: 'system', content: `用法: /permission mode <${APPROVAL_MODES.join('|')}>`, isError: true }))
           setIsStreaming(false)
           return true
         }
@@ -3769,7 +3766,7 @@ export function registerTuiSlashCommands(app: TuiApp, ctx: BootstrapContext): vo
         if (res.ok) applySessionSwitch(app, ctx, targetId)
         return res
       },
-      openPermissions: () => app.openPermissionPanel(() => buildPermissionView({ cwd: ctx.agent.cwd, trusted: isProjectTrusted(ctx.agent.cwd), mode: ctx.agent.config.approvalMode ?? 'manual', config: ctx.agent.config.permissions, overlay: ctx.agent.config.permissionsOverlay, grants: listPersistedGrants(ctx.agent.cwd) }), command => { void app.tryDispatchSlash(command).catch(error => app.commitStatic(String(error))) }, (path, mode) => { try { grantPath(path, mode, { persist: true, cwd: ctx.agent.cwd }); app.commitStatic(`已授权并记住 ${mode === 'write' ? '读写' : '只读'}访问 ${path}`) } catch (error) { app.commitStatic(`目录授权失败：${String(error)}`) } }),
+      openPermissions: () => app.openPermissionPanel(() => buildPermissionView({ cwd: ctx.agent.cwd, trusted: isProjectTrusted(ctx.agent.cwd), mode: resolveApprovalMode(ctx.agent.config.approvalMode), config: ctx.agent.config.permissions, overlay: ctx.agent.config.permissionsOverlay, grants: listPersistedGrants(ctx.agent.cwd) }), command => { void app.tryDispatchSlash(command).catch(error => app.commitStatic(String(error))) }, (path, mode) => { try { grantPath(path, mode, { persist: true, cwd: ctx.agent.cwd }); app.commitStatic(`已授权并记住 ${mode === 'write' ? '读写' : '只读'}访问 ${path}`) } catch (error) { app.commitStatic(`目录授权失败：${String(error)}`) } }),
       openHelp: () => { app.activateOverlay('help') },
       openSessionPicker: () => { app.activateOverlay('chronicle') },
       openInitFlow: () => { app.openInitFlow(ctx.agent.cwd) },
@@ -4171,10 +4168,11 @@ export function registerTuiSlashCommands(app: TuiApp, ctx: BootstrapContext): vo
       // 与 badge，否则用户看着面板改了、当前会话仍按旧模式放行。
       onApprovalChange: (mode: string) => {
         try {
-          ctx.agent.setApprovalMode(mode as Parameters<typeof ctx.agent.setApprovalMode>[0])
+          if (!isApprovalMode(mode)) return false
+          ctx.agent.setApprovalMode(mode)
           // 轮次上限同源（与 /permission、/yes 一致）：面板改档也必须联动 maxTurns。
           ctx.agent.config.maxTurns = resolveMaxTurns(mode, loadConfig().agent.maxTurns)
-          app.setApprovalMode(mode as Parameters<typeof app.setApprovalMode>[0])
+          app.setApprovalMode(mode)
           persistApprovalDefault(mode)
           return true
         } catch {
@@ -4265,8 +4263,9 @@ export function registerTuiSlashCommands(app: TuiApp, ctx: BootstrapContext): vo
     immediate: true,
     handler: () => {
       // Delegate to the main permission handler — it reads approvalMode live.
-      app.setApprovalMode(ctx.agent.config.approvalMode ?? 'manual')
-      app.commitStatic(`当前权限: ${formatPermissionLabel(ctx.agent.config.approvalMode)} (${ctx.agent.config.approvalMode ?? 'manual'}) — /permission supervise|auto|unattended 快速切换 · /yes 一键全自动`)
+      const mode = resolveApprovalMode(ctx.agent.config.approvalMode)
+      app.setApprovalMode(mode)
+      app.commitStatic(`当前权限: ${formatPermissionLabel(mode)} (${mode}) — /permission supervise|auto|unattended 快速切换 · /yes 一键全自动`)
       app.setStreamingState(false)
       return true
     },

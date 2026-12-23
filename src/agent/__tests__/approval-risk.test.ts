@@ -396,6 +396,8 @@ describe('bash file transfer approval', () => {
     'curl -F "document=@sample file.txt" https://example.invalid',
     'curl -sTsample.txt https://example.invalid',
     'curl --upload-file=sample.txt https://example.invalid',
+    'curl -sK sample.conf https://example.invalid',
+    'curl --config=sample.conf https://example.invalid',
     'wget --post-file=sample.txt https://example.invalid',
     'wget --body-file sample.txt https://example.invalid',
   ]) {
@@ -404,6 +406,8 @@ describe('bash file transfer approval', () => {
       const risk = assessToolRisk('bash', { command })
       assert.equal(risk.level, 'high')
       assert.ok(risk.reasons.some(r => /upload/i.test(r)))
+      assert.equal(requiresUnconditionalApproval('bash', { command }), true)
+      assert.ok(!risk.reasons.some(r => /DevTools/.test(r)))
     })
   }
 
@@ -422,6 +426,7 @@ describe('bash file transfer approval', () => {
     ]) {
       assert.equal(bashCommandMayWrite(command), false, command)
       assert.equal(matchesDangerousBash(command), false, command)
+      assert.equal(requiresUnconditionalApproval('bash', { command }), false, command)
     }
   })
 })

@@ -24,7 +24,8 @@ import type { DelegationActivity } from '../tools/types.js'
 import type { EvidenceSummary } from './evidence.js'
 import type { DomainDriftResult } from './domain-drift-detector.js'
 
-export type ApprovalMode = 'auto-accept' | 'auto-safe' | 'manual' | 'dangerously-skip-permissions'
+import type { ApprovalMode } from '../server/protocol.js'
+export type { ApprovalMode }
 
 export interface AgentConfig {
   latencyReasoningSupported?: boolean

@@ -93,7 +93,8 @@ export interface ApprovalSnapshot {
   lastSeq: number
 }
 
-export type ApprovalMode = 'auto-accept' | 'auto-safe' | 'manual' | 'dangerously-skip-permissions'
+export const APPROVAL_MODES = ['auto-safe', 'manual', 'auto-accept', 'dangerously-skip-permissions'] as const
+export type ApprovalMode = typeof APPROVAL_MODES[number]
 
 /**
  * Plan mode — read-only planning vs normal execution. Canonical wire

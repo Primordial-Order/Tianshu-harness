@@ -8,7 +8,7 @@ import { execFileSync } from 'child_process'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { INJECTION_PATTERNS, matchesDangerousBash, normalizeBashCommand, testBoth } from '../agent/approval-risk.js'
+import { INJECTION_PATTERNS, matchesDangerousBash, normalizeBashCommand, requiresUnconditionalApproval, testBoth } from '../agent/approval-risk.js'
 import {
   DEFAULT_INTERRUPT_HINT_MS,
   executionYieldMessage,
@@ -443,6 +443,12 @@ function abortedBeforeSpawn(rawCommand: string): BashExecResult {
 async function executeBashOnce(params: ToolCallParams): Promise<BashExecResult> {
   const rawCommand = params.input.command as string
   const rewritten = rtkRewrite(rawCommand, params.toolUseId)
+  // Check the actual command before any local, background or delegated launch.
+  if (params.approvalMode !== 'dangerously-skip-permissions' && !params.approvalGrantedAt
+    && (requiresUnconditionalApproval('bash', params.input)
+      || (rewritten !== rawCommand && requiresUnconditionalApproval('bash', { command: rewritten })))) {
+    return { content: 'A possible local file upload requires explicit user approval.', isError: true, command: rawCommand }
+  }
   const mirrorConfig = loadConfig({ cwd: params.cwd }).mirrors
   const rewrittenWithMirrors = rewritten // issue #524: no blind URL text rewrite — git mirrors now flow through insteadOf env (buildGitMirrorEnv), so echo/remote-add/push keep original URLs
   let sandbox = wrapSandboxCommand(rewrittenWithMirrors, params.cwd)

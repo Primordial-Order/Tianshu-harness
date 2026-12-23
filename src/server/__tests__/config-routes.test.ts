@@ -1373,6 +1373,19 @@ describe('PUT /config/approval — 全局档位变更广播 hook', () => {
     assert.deepEqual(seen, ['dangerously-skip-permissions'])
   })
 
+  it('broadcasts and persists auto-safe when a legacy client saves suggest', async () => {
+    writeConfig(home, {})
+    const seen: string[] = []
+    const router = createRouter(buildConfigRoutes(TOKEN, {
+      onApprovalConfigChanged: mode => seen.push(mode),
+    }))
+    const res = await router('PUT', '/config/approval', { approval: 'suggest' }, AUTH)
+    assert.equal(res.status, 200)
+    assert.deepEqual(seen, ['auto-safe'])
+    assert.equal((res.body as { approval: string }).approval, 'auto-safe')
+    assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).agent.approval, 'auto-safe')
+  })
+
   it('非法档位 400 时 hook 不触发；未传 hook 的调用方行为不变', async () => {
     writeConfig(home, {})
     const seen: string[] = []

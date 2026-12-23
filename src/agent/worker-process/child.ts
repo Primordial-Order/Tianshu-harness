@@ -43,6 +43,7 @@ import { DomainKnowledgeStore } from '../domain-knowledge-store.js'
 import { profileRegistry } from '../profile-registry.js'
 import { runWorkerSession, type WorkerSessionConfig, type WorkerSessionRun } from '../worker-session.js'
 import type { ApprovalMode } from '../loop-types.js'
+import { resolveApprovalMode } from '../../config/approval-mode.js'
 import type { WorkerMailbox } from '../worker-mailbox.js'
 import {
   encodeFrame, createFrameDecoder, CHILD_TICK_INTERVAL_MS,
@@ -208,7 +209,8 @@ async function bootAndRunInWorkspace(
       todoStore: new TodoStore(),
     }
     const { registry } = createInteractiveToolRegistry(refs, config, cwd)
-    refs.coordinator = buildChildCoordinator(deps, registry, config, cfg.parentApprovalMode as ApprovalMode | undefined)
+    const parentApprovalMode = resolveApprovalMode(cfg.parentApprovalMode)
+    refs.coordinator = buildChildCoordinator(deps, registry, config, parentApprovalMode)
 
     const presentTools = cfg.order.allowedTools.filter(name => registry.has(name))
     const missing = cfg.order.allowedTools.filter(name => !registry.has(name))
@@ -266,7 +268,7 @@ async function bootAndRunInWorkspace(
       forceJsonRepair: cfg.forceJsonRepair,
       finalizeReport: cfg.finalizeReport,
       reviewDepth: cfg.reviewDepth,
-      parentApprovalMode: cfg.parentApprovalMode as ApprovalMode | undefined,
+      parentApprovalMode,
       activeClaims: init.activeClaims,
       domainKnowledgeStore,
       onActivity: (kind, detail) => writeFrame({ t: 'activity', kind, detail }),

@@ -79,6 +79,21 @@ function wait(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
+it('bash upload guard refuses missing approval before launch', async () => {
+  // Pre-aborted and no destination: this test never launches a network client.
+  const params = {
+    input: { command: 'curl -s -T sample.txt' }, toolUseId: 'upload-guard',
+    cwd: tmpdir(), abortSignal: AbortSignal.abort(),
+  }
+  for (const approvalMode of ['auto-safe', 'manual', undefined]) {
+    const result = await BASH_TOOL.execute({ ...params, approvalMode })
+    assert.equal(result.isError, true)
+    assert.match(result.content, /requires explicit user approval/)
+  }
+  const approved = await BASH_TOOL.execute({ ...params, approvalMode: 'auto-safe', approvalGrantedAt: Date.now() })
+  assert.equal(approved.isError, false)
+})
+
 describe('requiresApproval vs rtkRewrite', () => {
   it('checks both raw and rewritten commands for dangerous patterns', () => {
     // A command containing a dangerous pattern should be flagged

@@ -92,6 +92,7 @@ import {
   shiftTabPlanToggleHint,
 } from './agent/plan-mode.js'
 import type { ApprovalMode } from './agent/loop-types.js'
+import { isApprovalMode, resolveApprovalMode } from './config/approval-mode.js'
 import { resolveMaxTurns } from './agent/turn-budget-policy.js'
 import { TIER_HINT, TIER_TO_WIRE, formatPermissionLabel, formatTierLabel } from './agent/approval-vocabulary.js'
 import { readFileSync, statSync } from 'node:fs'
@@ -933,7 +934,7 @@ async function main() {
   const tuiApp = app!
   await initializeFrontendHistory(tuiApp, ctx)
   tuiApp.setScreenReader(screenReaderMode)
-  tuiApp.setApprovalMode(ctx!.config.agent.approval ?? 'auto-safe')
+  tuiApp.setApprovalMode(ctx!.config.agent.approval)
   // routing nudge 数据源：workers.profiles 或 review.profiles 任一非空 = 已配置。
   tuiApp.setRoutingConfiguredProvider(() => {
     const cfg = ctx!.config
@@ -1361,7 +1362,7 @@ async function main() {
     // Effort / Permission 选择面板——/effort 或 /permission 无参数时弹出，上下选择 + 回车确认。
     choicePanelData: () => {
       if (tuiApp.choicePanelKind === 'permission') {
-        const current = ctx?.agent.config.approvalMode ?? 'auto-safe'
+        const current = resolveApprovalMode(ctx?.agent.config.approvalMode)
         const entries = [
           { id: TIER_TO_WIRE.supervise, label: formatTierLabel('supervise'), description: TIER_HINT.zh.supervise, current: current === 'manual' },
           { id: TIER_TO_WIRE.auto, label: formatTierLabel('auto'), description: TIER_HINT.zh.auto, current: current === 'auto-safe', recommended: true },
@@ -1547,8 +1548,8 @@ async function main() {
   }, /* choicePanelExec: */ (id: string) => {
     // 应用并持久化权限模式：会话内即时生效（agent）+ 底栏 badge 同步（tuiApp）+
     // 写入 ~/.rivet/config.json（重启后仍是该模式，无需重选）。
-    const applyPermission = (mode: string) => {
-      ctx!.agent.setApprovalMode(mode as import('./agent/loop-types.js').ApprovalMode)
+    const applyPermission = (mode: ApprovalMode) => {
+      ctx!.agent.setApprovalMode(mode)
       tuiApp.setApprovalMode(mode)
       // YOLO = 完全权限（免审批 + 全盘无沙箱，2026-09-07 语义）；沙箱仅显式 RIVET_SANDBOX=1。
       applySandboxPolicyForApprovalMode(mode)
@@ -1578,7 +1579,7 @@ async function main() {
         })
         return
       }
-      applyPermission(id)
+      if (isApprovalMode(id)) applyPermission(id)
       return
     }
     if (tuiApp.choicePanelKind === 'permission-yolo-confirm') {
@@ -1857,11 +1858,11 @@ async function main() {
       // （用户配的 agent.maxTurns: 500 不再被一次档位切换静默抹平）。
       agent.config.maxTurns = resolveMaxTurns(mode, loadRivetConfig().agent.maxTurns)
     }
-    const current = agent.config.approvalMode ?? 'auto-safe'
+    const current = resolveApprovalMode(agent.config.approvalMode)
     const decision = nextShiftTabPlanToggle({
       isPlanning: agent.planModeState === 'planning',
       currentApprovalMode: current,
-      approvalModeBeforePlan: (app!.approvalModeBeforePlan as ApprovalMode | null) ?? null,
+      approvalModeBeforePlan: app!.approvalModeBeforePlan == null ? null : resolveApprovalMode(app!.approvalModeBeforePlan),
     })
     if (decision.action === 'enter') {
       app!.approvalModeBeforePlan = decision.stashMode
@@ -2152,7 +2153,7 @@ async function main() {
       compact: screenReaderMode ? true : resolveFrontendWelcomeCompact(tuiApp.getFrontendPreferences().welcome, guideShow),
       guide: guideShow,
       version: welcomeVersion,
-      approvalMode: welcomeContext.config.agent.approval ?? 'auto-safe',
+      approvalMode: welcomeContext.config.agent.approval,
       reasoningEffort: (welcomeContext.agent.planModeState === 'planning')
         ? 'max'
         : (welcomeContext.agent.config.autoReasoning && !welcomeContext.agent.userReasoningOverride)

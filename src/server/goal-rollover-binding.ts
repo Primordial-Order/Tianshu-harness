@@ -11,6 +11,7 @@ import { getInvokedSkills, recordSkillInvoked } from '../agent/skill-gate.js'
 import { redactText } from './redact.js'
 import type { RuntimeSessionManager } from './session-manager.js'
 import type { SessionRecord } from './protocol.js'
+import { resolveApprovalMode } from '../config/approval-mode.js'
 import type { GoalRolloverView } from './goal-rollover-state.js'
 import type { GoalTracker } from '../agent/goal-tracker.js'
 
@@ -30,7 +31,7 @@ export function bindGoalRollover<S extends { record: SessionRecord; running: boo
 }) {
   const record = (id: string) => {
     const r = opts.sessions.get(id)?.record
-    return r ? { ...r, approvalMode: r.approvalMode ?? opts.approvalMode() ?? 'manual' } : undefined
+    return r ? { ...r, approvalMode: resolveApprovalMode(r.approvalMode ?? opts.approvalMode()) } : undefined
   }
   const busy = (id: string) => !!opts.sessions.get(id)?.running
   const publish = (id: string, state: GoalRolloverView) => {

@@ -7,7 +7,7 @@ import { isProjectTrusted, stripUntrustedProjectKeys, stripProjectSafetyKeys, fi
 import { z } from 'zod'
 import { resolveProfileName, resolveProfileOverlay, resolveHookDisabledEnv } from './profile.js'
 import { unBakeProfileOverlay } from './profile-persist.js'
-import { configSchema, reviewConfigSchema, workersSchema, councilConfigSchema, editorSchema, mirrorsSchema, prDefaultsSchema, envSchema, uiSchema, permissionsSchema, networkSchema, fetchSchema, searchSchema, modelConfigSchema, type Config, type ProviderConfig, type ProviderProtocol, type ModelConfig, type ProviderCapabilitiesConfig, type ProviderAdvancedConfig, type ReviewConfig, type WorkersConfig, type CouncilConfig, type EditorConfig, type MirrorsConfig, type PrDefaultsConfig, type UiConfig } from './schema.js'
+import { configSchema, approvalModeSchema, reviewConfigSchema, workersSchema, councilConfigSchema, editorSchema, mirrorsSchema, prDefaultsSchema, envSchema, uiSchema, permissionsSchema, networkSchema, fetchSchema, searchSchema, modelConfigSchema, type Config, type ProviderConfig, type ProviderProtocol, type ModelConfig, type ProviderCapabilitiesConfig, type ProviderAdvancedConfig, type ReviewConfig, type WorkersConfig, type CouncilConfig, type EditorConfig, type MirrorsConfig, type PrDefaultsConfig, type UiConfig } from './schema.js'
 import { maskConfigSecrets } from './config-display.js'
 export { maskConfigSecrets } from './config-display.js'
 import { DEFAULT_CONFIG } from './default.js'
@@ -31,9 +31,9 @@ import { validateRuntimeLeanSlice, type RuntimeLeanConfigSlice } from './runtime
 import { formatProviderCard, formatSuccess, formatError, formatMcpServerList, type FormatOpts } from './cli-format.js'
 import { formatZodError } from './format-zod-error.js'
 import { applyProviderTunables } from './provider-tunables.js'
+import { APPROVAL_MODES, type ApprovalMode } from '../server/protocol.js'
 
-const APPROVAL_MODES = ['auto-safe', 'manual', 'auto-accept', 'dangerously-skip-permissions'] as const
-type ApprovalModeConfig = typeof APPROVAL_MODES[number]
+export { APPROVAL_MODES as APPROVAL_MODE_OPTIONS }
 
 /**
  * Config load failure (malformed JSON or schema violation). Always thrown —
@@ -824,14 +824,15 @@ export function setDefaultProvider(name: string): void {
   saveConfig(cfg)
 }
 
-export function setApprovalMode(mode: string): ApprovalModeConfig {
-  if (!(APPROVAL_MODES as readonly string[]).includes(mode)) {
+export function setApprovalMode(mode: string): ApprovalMode {
+  const parsed = approvalModeSchema.safeParse(mode)
+  if (!parsed.success) {
     throw new Error(`Invalid approval mode "${mode}". Available: ${APPROVAL_MODES.join(', ')}`)
   }
   const cfg = loadConfig()
-  cfg.agent.approval = mode as ApprovalModeConfig
+  cfg.agent.approval = parsed.data
   saveConfig(cfg)
-  return mode as ApprovalModeConfig
+  return parsed.data
 }
 
 // --- Sub-agent / review routing management ---
@@ -1227,11 +1228,9 @@ export function setCheckpointConfig(input: {
 // --- Approval mode (桌面端设置页授权档位) ---
 
 export interface ApprovalConfigSnapshot {
-  approval: string
+  approval: ApprovalMode
   unsandboxed: boolean
 }
-
-export const APPROVAL_MODE_OPTIONS = ['auto-accept', 'auto-safe', 'suggest', 'manual', 'dangerously-skip-permissions'] as const
 
 /** Snapshot of the agent approval mode for the desktop settings UI. */
 export function getApprovalConfig(): ApprovalConfigSnapshot {
@@ -1244,11 +1243,11 @@ export function getApprovalConfig(): ApprovalConfigSnapshot {
 export function setApprovalConfig(input: { approval?: unknown; unsandboxed?: unknown }): ApprovalConfigSnapshot {
   const cfg = loadConfig()
   if (input.approval !== undefined) {
-    const v = String(input.approval)
-    if (!(APPROVAL_MODE_OPTIONS as readonly string[]).includes(v)) {
-      throw new Error(`approval must be one of: ${APPROVAL_MODE_OPTIONS.join(', ')}`)
+    const parsed = approvalModeSchema.safeParse(input.approval)
+    if (!parsed.success) {
+      throw new Error(`approval must be one of: ${APPROVAL_MODES.join(', ')}`)
     }
-    cfg.agent.approval = v as typeof cfg.agent.approval
+    cfg.agent.approval = parsed.data
   }
   if (input.unsandboxed !== undefined) {
     if (typeof input.unsandboxed !== 'boolean') throw new Error('unsandboxed must be a boolean')
@@ -2606,7 +2605,7 @@ export async function runConfigCLI(args: string[], io: ConfigCliIO = {}): Promis
           cliExit(io, 1)
           return
         }
-        if (!(APPROVAL_MODES as readonly string[]).includes(mode)) {
+        if (!approvalModeSchema.safeParse(mode).success) {
           cliErr(io, `Invalid approval mode "${mode}". Available: ${APPROVAL_MODES.join(', ')}`)
           cliExit(io, 1)
           return

@@ -1,4 +1,5 @@
 import type { EndpointRequestOptions } from '../tools/net/endpoint-request.js'
+import type { ApprovalMode } from './protocol.js'
 import { parseImageGenRequest, parseVisionCredentials } from './endpoint-credentials.js'
 import { endpointNetworkInput, endpointFailure, assertCredentialOrigin } from './endpoint-network-input.js'
 import { EndpointNetworkError } from '../tools/net/endpoint-policy.js'
@@ -211,7 +212,7 @@ export type { ProviderListItem } from './config-provider-contract.js'
 export interface ConfigRouteHooks {
   endpointTransport?: Pick<EndpointRequestOptions, 'fetchImpl' | 'lookupImpl'>
 
-  onApprovalConfigChanged?: (approval: string) => void
+  onApprovalConfigChanged?: (approval: ApprovalMode) => void
   /** 生图槽配置落盘后的实时生效信号（issue #8）：`generate_image` 的 isEnabled 随槽
    *  配置从 false 翻 true，而工具定义是 agent 构建时快照给 promptEngine 的——不广播的话
    *  当前会话永远看不到这个工具，用户表现为「配置成功但工具不出现」。与
@@ -892,9 +893,7 @@ export function buildConfigRoutes(apiToken?: string, hooks?: ConfigRouteHooks): 
       try {
         const result = setApprovalConfig({ approval, unsandboxed })
         // 实时广播给启动快照与存活 agent（无 hook 的调用方——测试/CLI——行为不变）
-        if (hooks?.onApprovalConfigChanged && typeof approval === 'string') {
-          try { hooks.onApprovalConfigChanged(approval) } catch { /* 广播失败不影响落盘结果 */ }
-        }
+        try { hooks?.onApprovalConfigChanged?.(result.approval) } catch { /* 广播失败不影响落盘结果 */ }
         return { status: 200, body: { ok: true, ...result } }
       } catch (err) {
         return endpointFailure(err)

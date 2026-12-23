@@ -187,6 +187,7 @@ test('permissions changed during preparation stop rollover', async t => {
   let release!: () => void
   const gate = new Promise<void>(r => { release = r })
   const f = fixture(t, () => gate)
+  f.manager.applyGlobalApprovalMode('manual')
   const { session, agent, state } = await begin(f)
   writeHandoff(state); agent.finish()
   await until(() => f.manager.getSession(state.to!))

@@ -35,6 +35,9 @@ import { recordConvergenceInput, replayConvergenceInput } from '../convergence-r
 import { SessionRegistry } from '../session-registry.js'
 import { resolveBetterSqlite3 } from '../../repo/native-resolver.js'
 import { ToolRegistry } from '../../tools/registry.js'
+import { loadConfig } from '../../config/manager.js'
+import { loadUserInstructions } from '../../config/user-instructions.js'
+import { createAgentConfig, createMainAgentConfigInput } from '../create-agent-config.js'
 
 import { observeRun } from '../stall-observer.js'
 const executeToolUse: typeof rawExecuteToolUse = (...args) =>
@@ -1562,6 +1565,7 @@ describe('executeToolUse', () => {
 
   it('rechecks deny rules after an approval edit without learning the rejected command', async () => {
     const deps = makeDeps()
+    deps.config.approvalMode = 'manual'
     let executed = false
     deps.config.permissions = { allow: [], deny: [{ tool: 'bash', params: { command: 'echo forbidden' } }], bash: { allowlist: [], denylist: [] } }
     deps.config.permissionsOverlay = createPermissionOverlay()
@@ -1577,6 +1581,7 @@ describe('executeToolUse', () => {
 
   it('rechecks the planning write boundary after editing approved draft parameters', async () => {
     const deps = makeDeps()
+    deps.config.approvalMode = 'manual'
     let executed = false
     deps.config.planModeState = 'planning'
     deps.config.activePlanFilePath = '/tmp/test/draft.md'
@@ -1590,6 +1595,7 @@ describe('executeToolUse', () => {
 
   it('recomputes risk and executes the final approved parameters exactly once', async () => {
     const deps = makeDeps()
+    deps.config.approvalMode = 'manual'
     let approvals = 0
     const commands: unknown[] = []
     deps.config.toolRegistry.needsApproval = () => true
@@ -2085,7 +2091,10 @@ describe('executeToolUse', () => {
       deps.config.sessionId = 'mine'
       deps.config.toolRegistry.get = () => BASH_TOOL
       deps.config.toolRegistry.execute = (_name: string, params: any) => BASH_TOOL.execute(params)
-      const result = await executeToolUse({ id: 'script-real', name: 'bash', input: { command: `node -e 'require("fs").writeFileSync("a.json", "{\\"ok\\":true}")'`, write_files: ['a.json'], timeout: 5000 } }, deps, noopCallbacks as any, 1, false)
+      let approvals = 0
+      const callbacks = { ...noopCallbacks, onApprovalRequired: async () => { approvals++; return true } }
+      const result = await executeToolUse({ id: 'script-real', name: 'bash', input: { command: `node -e 'require("fs").writeFileSync("a.json", "{\\"ok\\":true}")'`, write_files: ['a.json'], timeout: 5000 } }, deps, callbacks, 1, false)
+      assert.equal(approvals, 1)
       assert.ok(!(result.toolResult as any).is_error, String((result.toolResult as any).content))
       assert.equal(readFileSync(join(cwd, 'a.json'), 'utf8'), '{"ok":true}')
       assert.deepEqual(claims, ['a.json'])
@@ -2343,6 +2352,7 @@ describe('executeToolUse', () => {
           },
         } as any,
       })
+      deps.config.approvalMode = 'manual'
       deps.config.toolRegistry.needsApproval = () => true
       deps.config.toolRegistry.execute = async () => { executions++; return { content: 'ok', isError: false } }
       const diff = ['src/free.ts', 'src/stale.ts', 'src/fresh.ts'].map(path => `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-a\n+b`).join('\n')
@@ -2703,6 +2713,82 @@ describe('executeToolUse', () => {
       }
     })
   }
+
+  it('keeps standard high-risk checks active for missing or legacy modes', async () => {
+    // A mock unknown action is high risk, but does not require a tool-specific approval.
+    for (const approvalMode of [undefined, 'suggest']) {
+      const deps = makeDeps()
+      Object.assign(deps.config, { approvalMode })
+      const events: string[] = []
+      deps.config.toolRegistry.execute = async () => { events.push('execute'); return { content: 'mock', isError: false } }
+      const result = await executeToolUse(
+        { id: 'mode-fallback', name: 'computer_use', input: { action: 'unknown_test_action' } }, deps,
+        { ...noopCallbacks, onApprovalRequired: async () => { events.push('ask'); return false } }, 1, false,
+      )
+      assert.equal(result.latestRisk.level, 'high')
+      assert.deepEqual(events, ['ask'])
+    }
+  })
+
+  for (const initial of ['empty', 'suggest'] as const) {
+    it(`requires upload approval from the real CLI config (${initial})`, async t => {
+      const home = mkdtempSync(join(tmpdir(), 'tianshu-approval-'))
+      const keys = ['RIVET_HOME', 'RIVET_CONFIG_PATH', 'RIVET_PROFILE', 'RIVET_SANDBOX']
+      const prev = keys.map(key => [key, process.env[key]] as const)
+      t.after(() => {
+        for (const [key, value] of prev) {
+          if (value === undefined) delete process.env[key]
+          else process.env[key] = value
+        }
+        rmSync(home, { recursive: true, force: true })
+      })
+      process.env.RIVET_HOME = home
+      delete process.env.RIVET_CONFIG_PATH
+      delete process.env.RIVET_PROFILE
+      delete process.env.RIVET_SANDBOX
+      if (initial === 'suggest') writeFileSync(join(home, 'config.json'), JSON.stringify({ agent: { approval: initial } }))
+      const config = loadConfig({ cwd: home })
+      const provider = config.provider.providers[config.provider.default]!
+      const main = createAgentConfig(createMainAgentConfigInput({
+        config, cwd: home, provider, model: provider.models[0]!, apiKey: '', sessionId: 'approval-test',
+        userInstructions: loadUserInstructions(config.agent.userInstructions), toolDefinitions: [], toolPreset: undefined,
+      }))
+      assert.equal(main.approvalMode, 'auto-safe')
+      const deps = makeDeps({ cwd: home })
+      deps.config.approvalMode = main.approvalMode
+      deps.config.permissions = main.permissions
+      const events: string[] = []
+      deps.config.toolRegistry.execute = async () => { events.push('execute'); return { content: 'mock', isError: false } }
+      await executeToolUse(
+        { id: 'approval-test', name: 'bash', input: { command: 'curl -T sample.txt' } }, deps,
+        { ...noopCallbacks, onApprovalRequired: async () => { events.push('ask'); return false } }, 1, false,
+      )
+      assert.deepEqual(events, ['ask'])
+    })
+  }
+
+  it('requires explicit upload approval in auto-safe even with a general bash grant', async t => {
+    _setSandboxBackendForTest('none')
+    t.after(() => _resetSandboxBackendCache())
+    for (const [headless, allowed] of [[false, false], [true, false], [false, true], [true, true]] as const) {
+      for (const option of ['--data-binary @sample.txt', '-d @sample.txt', '-F f=@sample.txt', '-T sample.txt', '-K sample.conf', '--config sample.conf']) {
+        const deps = makeDeps()
+        deps.config.approvalMode = 'auto-safe'
+        deps.config.headless = headless
+        deps.config.permissions = { allow: allowed ? [{ tool: 'bash' }] : [], deny: [] }
+        const events: string[] = []
+        deps.config.toolRegistry.execute = async () => { events.push('execute'); return { content: 'mock', isError: false } }
+        const command = `curl -s ${option} https://example.invalid`
+        const result = await executeToolUse(
+          { id: 'upload', name: 'bash', input: { command } }, deps,
+          { ...noopCallbacks, onApprovalRequired: async () => { events.push('ask'); return false } }, 1, false,
+        )
+        assert.deepEqual(events, ['ask'], command)
+        assert.ok(result.toolResult.type === 'tool_result' && result.toolResult.is_error)
+        assert.match(String(result.toolResult.content), headless ? /requires an approval/ : /requires explicit user approval/)
+      }
+    }
+  })
 
   it('requires approval for risky bash writes (rm) when NO sandbox boundary is active (fail-closed)', async () => {
     // Without a kernel sandbox risky writes (rm/mv/git) could escape the workspace,

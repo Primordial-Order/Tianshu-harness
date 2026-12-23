@@ -1,9 +1,10 @@
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { loadConfig, getEditorConfig, setEditorConfig, getApprovalConfig, setApprovalConfig } from '../manager.js'
+import { loadConfig, getEditorConfig, setEditorConfig, getApprovalConfig, setApprovalConfig, setApprovalMode, runConfigCLI } from '../manager.js'
+import { agentSchema } from '../schema.js'
 
 describe('editor (target-platform) config', () => {
   let dir = ''
@@ -52,11 +53,43 @@ describe('approval mode config', () => {
     rmSync(dir, { recursive: true, force: true })
   })
 
-  it('snapshot matches the loaded agent.approval (defaults are environment-dependent)', () => {
-    assert.deepEqual(getApprovalConfig(), {
-      approval: loadConfig().agent.approval,
-      unsandboxed: loadConfig().agent.unsandboxed ?? false,
+  it('defaults to auto-safe without creating a config file', () => {
+    assert.equal(agentSchema.parse({}).approval, 'auto-safe')
+    assert.deepEqual(getApprovalConfig(), { approval: 'auto-safe', unsandboxed: false })
+    assert.equal(existsSync(join(dir, 'config.json')), false)
+  })
+
+  it('normalizes legacy suggest on read, preserves unrelated settings and persists on the next save', () => {
+    const path = join(dir, 'config.json')
+    const raw = JSON.stringify({ agent: { approval: 'suggest', maxTurns: 37 }, editor: { eol: 'lf' } })
+    writeFileSync(path, raw)
+    assert.equal(getApprovalConfig().approval, 'auto-safe')
+    assert.equal(readFileSync(path, 'utf8'), raw)
+    setApprovalConfig({ unsandboxed: false })
+    const saved = JSON.parse(readFileSync(path, 'utf8'))
+    assert.equal(saved.agent.approval, 'auto-safe')
+    assert.equal(saved.agent.maxTurns, 37)
+    assert.equal(saved.editor.eol, 'lf')
+  })
+
+  it('maps the legacy alias in overrides and setters, and rejects unknown configuration', async () => {
+    assert.equal(loadConfig({ sessionOverlay: { agent: { approval: 'suggest' } } }).agent.approval, 'auto-safe')
+    assert.throws(() => loadConfig({ sessionOverlay: { agent: { approval: 'typo' } } }))
+    assert.throws(() => setApprovalConfig({ approval: ['manual'] }))
+    assert.equal(setApprovalMode('suggest'), 'auto-safe')
+    const output: string[] = []
+    await runConfigCLI(['set-approval', 'suggest'], {
+      stdout: line => output.push(line), stderr: line => assert.fail(line), exit: code => assert.equal(code, 0),
     })
+    assert.match(output.join(' '), /auto-safe/)
+    assert.equal(getApprovalConfig().approval, 'auto-safe')
+  })
+
+  it('preserves all explicitly selected supported modes', () => {
+    for (const mode of ['manual', 'auto-accept', 'dangerously-skip-permissions', 'auto-safe']) {
+      assert.equal(setApprovalMode(mode), mode)
+      assert.equal(getApprovalConfig().approval, mode)
+    }
   })
 
   it('persists a valid approval mode and reads it back', () => {

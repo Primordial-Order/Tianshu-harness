@@ -13,7 +13,8 @@ import { createVolatileSnapshotFresh } from '../prompt/volatile-snapshot.js'
 import { parseUserInstructionsSnapshot } from '../prompt/user-instructions.js'
 import { resolvePromptBlocks, invalidatePromptBlocks } from '../prompt/block-policy.js'
 import { FallbackStreamClient } from '../api/fallback-client.js'
-import type { AgentConfig } from './loop-types.js'
+import type { AgentConfig, ApprovalMode } from './loop-types.js'
+import { resolveApprovalMode } from '../config/approval-mode.js'
 import type { CompactionConfig } from '../compact/constants.js'
 import type { ToolDefinition } from '../api/types.js'
 import type { ProviderConfig, Config, ModelConfig, ProviderCapabilitiesConfig } from '../config/schema.js'
@@ -58,7 +59,7 @@ export interface AgentConfigInput {
   /** All configured providers — needed for resolving fallback chain. */
   allProviders?: Record<string, ProviderConfig>
   sessionMemoryBlock?: string
-  approvalMode?: 'auto-accept' | 'auto-safe' | 'manual' | 'dangerously-skip-permissions'
+  approvalMode?: ApprovalMode
   songlineEnabled?: boolean
   constellationEnabled?: boolean
   companionPresenceEnabled?: boolean
@@ -168,7 +169,7 @@ export function createMainAgentConfigInput(params: MainAgentConfigInputParams): 
     provider: params.provider,
     allProviders: params.allProviders,
     sessionMemoryBlock: params.sessionMemoryBlock,
-    approvalMode: params.config.agent.approval as 'auto-accept' | 'auto-safe' | 'manual' | 'dangerously-skip-permissions',
+    approvalMode: params.config.agent.approval,
     songlineEnabled: params.config.agent.songlineEnabled,
     constellationEnabled: params.config.agent.constellationEnabled,
     companionPresenceEnabled: params.config.agent.companionPresenceEnabled,
@@ -225,6 +226,7 @@ export function createAgentConfig(input: AgentConfigInput): Pick<
   'readConcurrency' | 'client' | 'promptEngine' | 'contextWindow' | 'compact' | 'cwd' | 'blockPolicy' | 'providerProfile' | 'providerName' | 'compactionProfile' | 'primaryClient' | 'compactClient' | 'sessionId' | 'approvalMode' | 'autoReasoning' | 'latencyReasoningSupported' | 'latencyPromptExperiment' | 'reasoningFloor' | 'turnLevelThinking' | 'songlineEnabled' | 'constellationEnabled' | 'companionPresenceEnabled' | 'dreamEnabled' | 'memoryFormation' | 'runtimeLean' | 'securityGuidance' | 'interruptMarker' | 'hearthObserveEnabled' | 'crossSessionEnabled' | 'antiAnchoring' | 'intentRetrievalRouter' | 'llmSpeculation' | 'autoDelegateEnabled' | 'domainKeywordRouting' | 'defaultDomain' | 'goalJudge' | 'allProviders' | 'permissions' | 'toolGating' | 'prefixCacheStrategy' | 'supportsVision' | 'visionClient' | 'visionModelPrompt' | 'visionModelMaxTokens' | 'visionBridge' | 'onStatusLine' | 'wireContext' | 'meridianIndexer' | 'agentReconnect' | 'retryBudgetHolder' | 'budgetSummaryClient' | 'budgetSummaryMaxTokens'
 > {
   const { model, apiKey, cwd, provider } = input
+  const approvalMode = resolveApprovalMode(input.approvalMode)
   const capabilities = resolveCapabilities(provider.name, provider.capabilities, model.capabilities)
   const thinkingBudget = model.reasoningEffort === 'max'
     ? 64000
@@ -293,7 +295,7 @@ export function createAgentConfig(input: AgentConfigInput): Pick<
     model: model.id,
     maxTokens: model.maxTokens,
     staticCtx: { tools: gatedTools, modelFamily: detectModelFamily(model.id) },
-    approvalMode: input.approvalMode,
+    approvalMode,
     volatileCtx: createVolatileSnapshotFresh({
       userInstructions: parseUserInstructionsSnapshot(input.userInstructions),
       cwd,
@@ -342,7 +344,7 @@ export function createAgentConfig(input: AgentConfigInput): Pick<
     budgetSummaryMaxTokens: model.maxTokens,
     compactClient,
     sessionId: input.sessionId,
-    approvalMode: input.approvalMode,
+    approvalMode,
     songlineEnabled: input.songlineEnabled,
     constellationEnabled: input.constellationEnabled,
     companionPresenceEnabled: input.companionPresenceEnabled,

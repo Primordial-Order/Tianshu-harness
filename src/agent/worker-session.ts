@@ -762,11 +762,11 @@ async function runWorkerSessionImpl(config: WorkerSessionConfig): Promise<Worker
     // anything else that would ask, instead of stalling on onApprovalRequired.
     headless: true,
     // Trust downward-delegation: a parent running dangerously-skip-permissions
-    // opted out of all prompts, so the worker inherits that. Other parent modes
-    // are left unset — headless semantics govern instead.
+    // opted out of all prompts, so the worker inherits that. Keep the worker's
+    // existing manual checks explicit, independent of the interactive default.
     approvalMode: config.parentApprovalMode === 'dangerously-skip-permissions'
       ? 'dangerously-skip-permissions'
-      : undefined,
+      : 'manual',
     reviewDepth: config.reviewDepth,
     // B3: the worker knows its own nesting depth, so any delegate_task it
     // issues carries it and the coordinator can cap recursion.

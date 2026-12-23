@@ -43,6 +43,7 @@ import { extractErrorHead, generateToolSummary } from './tool-summary.js'
 import type { InterventionLevel } from './prediction-error.js'
 import { CONFIDENCE_THRESHOLDS, hasOutOfWorkspaceWriteTarget, isDestructiveGitAction, isSafeWriteOnly, requiresBashWriteApproval, requiresUnconditionalApproval } from './approval-risk.js'
 import type { Sensorium } from './sensorium.js'
+import { resolveApprovalMode } from '../config/approval-mode.js'
 import { isToolAllowed, isToolDenied, isBashCommandAllowlisted, isBashCommandDenied, learnBashPrefix, learnFileApproval, extractBashPrefix } from './permissions.js'
 import { appendBashAllowPrefix } from '../config/bash-permissions.js'
 import { isSelfDestructiveKill, selfProcessTree } from './self-preservation.js'
@@ -938,7 +939,7 @@ async function executeToolUseInner(
     const risk = assessCurrentToolRisk(tu.name, tu.input, deps, sensorium ?? undefined)
     latestRisk = risk
     const isHighRisk = risk.level === 'high'
-    const approvalMode = deps.config.approvalMode ?? 'manual'
+    const approvalMode = resolveApprovalMode(deps.config.approvalMode)
     const skipAllApproval = approvalMode === 'dangerously-skip-permissions'
 
     // Sensorium-driven auto-approve: high confidence + low risk → bypass approval
@@ -1034,7 +1035,7 @@ async function executeToolUseInner(
     // ungranted paths; unattended runs can pre-authorize via additionalWriteDirs.
     const pathGrantNeed = outOfWorkspaceFilePaths(deps.cwd, tu.name, tu.input)
 
-    // Hard gate: arbitrary-JS / endpoint-takeover actions (computer_use
+    // Hard gate: local file uploads, arbitrary-JS / endpoint-takeover actions (computer_use
     // js_eval / browser_adopt) and kernel-boundary widening (request_path_access)
     // always ask in supervised/default modes — no allow rule or sensorium
     // confidence can waive them there.
