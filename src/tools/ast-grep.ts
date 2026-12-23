@@ -1,7 +1,7 @@
 import type { Tool, ToolCallParams, ToolResult } from './types.js'
 import { issueMatchRef } from './ast-match-refs.js'
 import { currentFileVersion } from '../agent/file-version.js'
-import { resolve } from 'node:path'
+import { validatePathSafe } from './path-validate.js'
 import { cpuPool } from '../workers/cpu-pool.js'
 import type { AstScanArgs, AstScanMatch, AstScanResult } from '../workers/cpu-tasks.js'
 import { MAX_PARSE_FILE_BYTES, astScanSoftMs, astScanUnavailable, collectFiles, resolveRuleOrPattern } from './ast-shared.js'
@@ -91,10 +91,18 @@ export const AST_GREP_TOOL: Tool = {
     const includeMeta = input.includeMeta === true
 
     const allFiles: string[] = []
+    const cwd = params.cwd ?? process.cwd()
     for (const p of paths) {
-      const resolved = resolve(params.cwd ?? process.cwd(), p)
+      // Explicit roots must pass the same read checks as read_file.
+      const check = validatePathSafe(cwd, p, 'read')
+      if (!check.ok) return { content: `错误：${check.error}`, isError: true }
       try {
-        allFiles.push(...await collectFiles(resolved))
+        const collected = await collectFiles(check.path)
+        for (const f of collected) {
+          const fcheck = validatePathSafe(cwd, f, 'read')
+          // Skip protected descendants without blocking an otherwise safe directory.
+          if (fcheck.ok) allFiles.push(fcheck.path)
+        }
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
         return { content: `错误：${message}`, isError: true }
