@@ -213,6 +213,7 @@ contributions for this graph`；`including commit co-authors` 仅 GHES 版本成
 - #52 feat: add Windows one-click installer for Tianshu desktop（CLOSED）
 - #270 fix(scripts): 安装/构建链的 spawn 补 windowsHide——消除无控制台宿主下的闪窗（OPEN）
 - #267 fix(scripts): 注入点申报表在 CRLF 检出下误报——windows-smoke job 长期红的根因（OPEN）
+- #569 团队计划解析、Worker 会话标识与跨平台提交路径（MERGED）
 
 ## @yq04
 
@@ -337,6 +338,7 @@ contributions for this graph`；`including commit co-authors` 仅 GHES 版本成
 - #305 fix(tui): 终端文本契约补裸 CR 与 C1 剥除——再入丢行/行缓冲上界/writeBatch 旁路一并收口（CLOSED）
 - #304 fix(cli+auth): 二次 Ctrl+C 强退保险丝 / OAuth 拒存 undefined 凭据 / 过期刷新并发去重（CLOSED）
 - #320 fix(tools): 浏览器就绪探测与启动回退系统 Chromium (#302)（CLOSED）
+- #568 IM 桥接插件支持微信、TPI 及 3.x 兼容安装（MERGED）
 
 ## @Eternal-dream-MAX
 
@@ -383,6 +385,11 @@ contributions for this graph`；`including commit co-authors` 仅 GHES 版本成
 - #348 fix(fs): 原子编辑保留项目文件的执行权限（CLOSED）
 - #347 fix(tools): 收口目录 grep 与断链写入的文件访问边界（CLOSED）
 - #346 fix(agent): 保留 Bash 验证事实并按文件计算覆盖率（CLOSED）
+- #570 Python 定向测试和 pytest 导入路径（MERGED）
+- #571 审查命令的文件、提交及区间选择（MERGED）
+- #572 Android 内嵌运行时的动态库路径继承（MERGED）
+- #573 Git 归属文件的字面路径匹配（MERGED）
+- #574 AST 搜索的工作区与敏感文件校验（MERGED）
 
 ## @y521188
 
@@ -511,3 +518,9 @@ contributions for this graph`；`including commit co-authors` 仅 GHES 版本成
 - #546 fix(skills): 技能包总字节上限从 32MB 放宽到 100MB（OPEN）
 - #548 fix(security): worktree-scope 收容：相对穿越与 repo 外软链不再落进 worker 工作树（OPEN）
 - #547 fix(balance): 余额与平台查询走配置代理（OPEN）
+- #592 MiniMax M4 预设与区域配置示例（MERGED）
+
+## @pluginmd
+
+署名：pluginmd <249755733+pluginmd@users.noreply.github.com>
+- #594 Health Vietnam 可选知识库预设（MERGED）
