@@ -4,7 +4,7 @@ import { readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { gitCommand, type GitCommandOptions } from '../tools/git-command.js'
 import { detectSensitiveFile } from '../tools/sensitive-file-detector.js'
-import type { CommitVersion } from './commit-version.js'
+import { commitPaths, type CommitVersion } from './commit-version.js'
 import { EOL_NORMALIZE_INLINE_LIMIT_BYTES, normalizeEolBytes } from '../utils/eol-bytes.js'
 
 export type CommitVersionFailureCode =
@@ -28,7 +28,7 @@ export type CommitVersionCapture =
 export async function captureCommitVersionDetailed(cwd: string, files: string[], options: GitCommandOptions = {}): Promise<CommitVersionCapture> {
   try {
     const hash = createHash('sha256'), root = await realpath(cwd)
-    for (const file of [...new Set(files)].sort()) {
+    for (const file of commitPaths(files)) {
       options.signal?.throwIfAborted()
       const path = resolve(root, file), rel = relative(root, path)
       if (detectSensitiveFile(file).sensitive) return { ok: false, code: 'sensitive-file', detail: file }
