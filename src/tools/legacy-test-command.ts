@@ -148,6 +148,7 @@ export async function buildLegacyTestCommand(cwd: string, filter?: string): Prom
         userGuidance: 'Python 项目检测到，但 tests/ 目录下没有 test_*.py 或 *_test.py 文件。如果项目不需要自动化测试，用 bash 直接运行脚本验证；如果需要测试，在 tests/ 下创建 pytest 用例。',
       }
     }
+    // A filter is one selector. Exact file arrays are handled separately.
     const safeFilter = filter?.replace(/[`$\\;"'|]/g, '')
     const args = safeFilter ? [safeFilter] : []
     const display = safeFilter ? `pytest ${safeFilter}` : 'pytest'

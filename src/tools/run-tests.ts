@@ -2,7 +2,9 @@ import { prepareCompletionCaptureAsync, type AsyncCompletionCapture } from './te
 import { classifyVerificationCommand, verificationArgv, shellWord } from './verification-command.js'
 import { applyBatchCounts, formatTestCounts } from './test-output-counts.js'
 import { DisplayOutputBuffer } from './display-output-buffer.js'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
+import { canonicalTestPath, insideTestRoot } from './test-workspaces.js'
+import { validatePathSafe } from './path-validate.js'
 import { join, delimiter, win32 as winPath, posix as posixPath } from 'node:path'
 import type { Tool, ToolCallParams, ToolResult, VerificationMetadata, VerificationBlockedReason } from './types.js'
 import { track } from './process-tracker.js'
@@ -317,7 +319,7 @@ function truncateOutput(output: string, rawPath?: string, tailOnly = false): str
   return `${head}\n...（中间省略 ${omitted} 字符${suffix}）...\n${tail}`
 }
 
-function buildExecutionEnv(cwd: string): NodeJS.ProcessEnv {
+function buildExecutionEnv(cwd: string, pythonRuntime = false): NodeJS.ProcessEnv {
   const localBin = join(cwd, 'node_modules', '.bin')
   const repoBin = join(process.cwd(), 'node_modules', '.bin')
   // Base off the resolved env so test runners that shell out to toolchain
@@ -337,7 +339,22 @@ function buildExecutionEnv(cwd: string): NodeJS.ProcessEnv {
   return {
     ...base,
     [pathKey]: [localBin, repoBin, currentPath].filter(Boolean).join(delimiter),
+    // Match python -m pytest for projects with importable modules in the repo root.
+    ...(pythonRuntime ? { PYTHONPATH: [cwd, base.PYTHONPATH].filter(Boolean).join(delimiter) } : {}),
   }
+}
+
+function pythonTestCommand(cwd: string, files: string[]): RunnableTestCommand | undefined {
+  const root = canonicalTestPath(cwd)
+  const args = [...new Set(files)]
+  for (const file of args) {
+    if (/^[-@]|[\0\r\n]/.test(file) || winPath.isAbsolute(file) || posixPath.isAbsolute(file)) return
+    const check = validatePathSafe(cwd, file, 'read')
+    if (!check.ok || !insideTestRoot(root, canonicalTestPath(check.path))) return
+    try { if (!statSync(check.path).isFile()) return } catch { return }
+  }
+  const display = 'pytest ' + args.map(file => /^[\w./-]+$/.test(file) ? file : shellWord(file)).join(' ')
+  return { type: 'run', command: 'pytest', args, display, runner: 'pytest', scope: 'targeted', targetFiles: args }
 }
 
 export const RUN_TESTS_TOOL: Tool = {
@@ -348,6 +365,7 @@ export const RUN_TESTS_TOOL: Tool = {
 ### 用法
 - 修改代码后用 run_tests 验证改动
 - files 接受精确仓库相对路径，可跨包；与 filter 互斥
+- Python 测试：files=["tests/test_x.py"]（可多文件）直接路由到 pytest；deliveryFiles/projects/shard/check=typecheck 仅支持 JS/TS
 - deliveryFiles 指定本次拟提交的文件，验证在当前 HEAD + 这些文件改动的隔离候选树上运行；与 files（测试文件）含义不同
 - check="typecheck" 与 deliveryFiles 合用，仅在本地 tsc 的项目配置覆盖全部候选 TypeScript 文件时提供同树类型检查证明
 - filter 按文件名／词干定位 .test/.spec；重名返回候选，不选择第一项
@@ -376,11 +394,11 @@ export const RUN_TESTS_TOOL: Tool = {
         rerun: { type: 'boolean', description: '仅用户明确要求重跑时 true；相同版本/范围/环境默认复用已结束回执，不因增大 timeout 重跑' },
         full: { type: 'boolean', description: '用户明确要求全量测试时设置 true；与 files/filter 互斥。遵循现有工具审批。' },
         environment: { type: 'string', enum: ['workspace', 'candidate', 'compare'], description: '默认只运行一个环境；deliveryFiles 默认 candidate。compare 显式要求候选与工作区对照。' },
-        files: { type: 'array', items: { type: 'string' }, minItems: 1, description: '精确的仓库相对测试路径；可以跨包，与 filter 互斥。' },
-        deliveryFiles: { type: 'array', items: { type: 'string' }, minItems: 1, description: '拟提交的仓库相对文件路径；仅验证这些改动与当前 HEAD 形成的候选树。' },
-        check: { type: 'string', enum: ['typecheck'], description: '对 deliveryFiles 候选树做完整本地 TypeScript 类型检查；不运行测试。' },
-        projects: { type: 'array', items: { type: 'string' }, description: '明确选择配置项目，空数组表示配置的全部项目；必须同时给出 files/filter 或显式 full。' },
-        shard: { type: 'boolean', enum: [false], description: '显式取消原 Jest/Vitest 分片，用于剩余文件定向补测。' },
+        files: { type: 'array', items: { type: 'string' }, minItems: 1, description: '精确的仓库相对测试路径；可以跨包，与 filter 互斥。支持 JS/TS 与 Python：全为 .py 时路由到 pytest（多文件可一次给出）；Python 与 JS/TS 不能混在同一次调用。' },
+        deliveryFiles: { type: 'array', items: { type: 'string' }, minItems: 1, description: '拟提交的仓库相对文件路径；仅验证这些改动与当前 HEAD 形成的候选树。仅支持 JS/TS 候选树——Python 项目请用 files=["tests/test_x.py"]。' },
+        check: { type: 'string', enum: ['typecheck'], description: '对 deliveryFiles 候选树做完整本地 TypeScript 类型检查；不运行测试。仅支持 TypeScript。' },
+        projects: { type: 'array', items: { type: 'string' }, description: '明确选择配置项目，空数组表示配置的全部项目；必须同时给出 files/filter 或显式 full。仅支持 JS/TS 项目。' },
+        shard: { type: 'boolean', enum: [false], description: '显式取消原 Jest/Vitest 分片，用于剩余文件定向补测。仅用于 JS/TS。' },
         filter: { type: 'string', description: '测试文件名、词干或相对路径（不是测试名）。必须与 files 至少给一个——空参数只返回范围预览，不再默认全量。' },
         timeout: { type: 'integer', description: '整次验证的总预算（毫秒，默认：120000）；仅显式 compare 时两个环境共用，不自动重跑。' },
       },
@@ -392,6 +410,12 @@ export const RUN_TESTS_TOOL: Tool = {
     if (query) return query
     const reused = reuseVerification(params, 'run_tests')
     if (reused) return reused
+    const selected = params.input.files
+    const hasPythonFiles = Array.isArray(selected) && selected.some(f => typeof f === 'string' && /\.py$/i.test(f))
+    if (hasPythonFiles && (params.input.deliveryFiles !== undefined || params.input.projects !== undefined
+      || params.input.shard !== undefined || params.input.check !== undefined)) {
+      return { content: 'deliveryFiles、projects、shard、check 仅支持 JS/TS。Python 测试请单独使用 files。', isError: true, errorKind: 'format_error' }
+    }
     if (params.input.deliveryFiles !== undefined) {
       const files = params.input.deliveryFiles
       if (!Array.isArray(files) || files.length === 0 || files.some(file => typeof file !== 'string' || !file.trim()) || params.candidateSnapshotError || !params.verificationSnapshot?.candidateOnly) {
@@ -442,6 +466,15 @@ export const RUN_TESTS_TOOL: Tool = {
     if (params.input.environment === 'workspace' && params.input.deliveryFiles !== undefined
       || (params.input.environment === 'candidate' || params.input.environment === 'compare') && params.input.deliveryFiles === undefined && !params.verificationSnapshot) {
       return { content: 'candidate/compare 环境需要 deliveryFiles；workspace 不接受 deliveryFiles。环境选择不扩大测试范围。', isError: true, errorKind: 'format_error' }
+    }
+    if (hasPythonFiles) {
+      if (!selected.every((file): file is string => typeof file === 'string' && /\.py$/i.test(file))) {
+        return { content: 'files 不能混合 Python 与 JS/TS 测试文件，请分开运行。', isError: true, errorKind: 'format_error' }
+      }
+      if (params.input.filter !== undefined) return { content: 'files 与 filter 互斥。', isError: true, errorKind: 'format_error' }
+      const testCommand = pythonTestCommand(params.cwd, selected)
+      if (!testCommand) return { content: 'Python 测试必须使用仓库内存在的可读文件的相对路径。', isError: true, errorKind: 'format_error' }
+      return runTestPhases(params, testCommand, undefined, remaining)
     }
     if (params.input.deliveryFiles !== undefined || params.input.projects !== undefined || params.input.shard !== undefined || params.input.files !== undefined || existsSync(join(params.cwd, 'package.json')) && !loadDeclaredVerify(params.cwd).test
       && (filter || classifyVerificationCommand('npm test', params.cwd).runner)) {
@@ -585,7 +618,7 @@ export async function runTestCommandIn(
       }
       const child = deps.spawn(spawnSpec.command, spawnSpec.args, {
         cwd,
-        env: { ...buildExecutionEnv(cwd), ...completion?.env },
+        env: { ...buildExecutionEnv(cwd, testCommand.runner === 'pytest'), ...completion?.env },
         stdio: ['ignore', 'pipe', 'pipe'],
         shell: spawnSpec.shell,
         // Own process group on POSIX so killProcessTree can reap the whole test
