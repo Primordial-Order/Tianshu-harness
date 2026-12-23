@@ -15,30 +15,39 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { sanitizeEnv } from '../sanitize-env.js'
 
+function androidEnv(env: NodeJS.ProcessEnv) {
+  return sanitizeEnv({ ANDROID_ROOT: '/system', ...env })
+}
+
 describe('sanitizeEnv: LD_LIBRARY_PATH 继承（issue #559）', () => {
+  it('拒绝相同前缀变量，并保持非 Android 主机的过滤策略', () => {
+    assert.equal(androidEnv({ LD_LIBRARY_PATH_EXTRA: 'x' }).LD_LIBRARY_PATH_EXTRA, undefined)
+    if (process.platform !== 'android') assert.equal(sanitizeEnv({ LD_LIBRARY_PATH: '/opt/lib' }).LD_LIBRARY_PATH, undefined)
+  })
+
   it('保留父进程已有的 LD_LIBRARY_PATH', () => {
-    const result = sanitizeEnv({ PATH: '/bin', LD_LIBRARY_PATH: '/data/data/app/files/usr/lib' })
+    const result = androidEnv({ PATH: '/bin', LD_LIBRARY_PATH: '/data/data/app/files/usr/lib' })
     assert.equal(result.LD_LIBRARY_PATH, '/data/data/app/files/usr/lib')
   })
 
   it('大小写变体同样保留（Windows/Android 混合环境）', () => {
-    const result = sanitizeEnv({ PATH: '/bin', ld_library_path: '/opt/lib' })
+    const result = androidEnv({ PATH: '/bin', ld_library_path: '/opt/lib' })
     assert.equal(result.ld_library_path, '/opt/lib')
   })
 
   it('父进程没有该变量时不凭空造出来', () => {
-    const result = sanitizeEnv({ PATH: '/bin' })
+    const result = androidEnv({ PATH: '/bin' })
     assert.equal(Object.hasOwn(result, 'LD_LIBRARY_PATH'), false)
   })
 
   it('LD_PRELOAD 仍然剥离（启动即执行任意 so）', () => {
-    const result = sanitizeEnv({ PATH: '/bin', LD_LIBRARY_PATH: '/opt/lib', LD_PRELOAD: '/tmp/evil.so' })
+    const result = androidEnv({ PATH: '/bin', LD_LIBRARY_PATH: '/opt/lib', LD_PRELOAD: '/tmp/evil.so' })
     assert.equal(Object.hasOwn(result, 'LD_PRELOAD'), false)
     assert.equal(result.LD_LIBRARY_PATH, '/opt/lib')
   })
 
   it('同族的 LD_AUDIT / DYLD_INSERT_LIBRARIES 一并剥离', () => {
-    const result = sanitizeEnv({
+    const result = androidEnv({
       PATH: '/bin',
       LD_LIBRARY_PATH: '/opt/lib',
       LD_AUDIT: '/tmp/audit.so',
@@ -50,12 +59,12 @@ describe('sanitizeEnv: LD_LIBRARY_PATH 继承（issue #559）', () => {
   })
 
   it('其它任意 LD_* 变量仍被剥离（不做前缀放行）', () => {
-    const result = sanitizeEnv({ PATH: '/bin', LD_SOMETHING_UNLISTED: 'x' })
+    const result = androidEnv({ PATH: '/bin', LD_SOMETHING_UNLISTED: 'x' })
     assert.equal(Object.hasOwn(result, 'LD_SOMETHING_UNLISTED'), false)
   })
 
   it('NODE_OPTIONS 仍剥离（issue #137 逻辑未被本次改动放宽）', () => {
-    const result = sanitizeEnv({ PATH: '/bin', NODE_OPTIONS: '--require /tmp/evil.js' })
+    const result = androidEnv({ PATH: '/bin', NODE_OPTIONS: '--require /tmp/evil.js' })
     assert.equal(Object.hasOwn(result, 'NODE_OPTIONS'), false)
   })
 })
@@ -70,7 +79,7 @@ describe('sanitizeEnv: 真实子进程环境（issue #559 冒烟）', () => {
       LD_LIBRARY_PATH: '/data/data/app/files/usr/lib',
       LD_PRELOAD: '/tmp/evil.so',
     }
-    const env = sanitizeEnv(parentEnv) as Record<string, string>
+    const env = androidEnv(parentEnv) as Record<string, string>
     const stdout = execFileSync('/bin/sh', ['-c', 'printf "%s|%s" "${LD_LIBRARY_PATH-unset}" "${LD_PRELOAD-unset}"'], {
       env,
       encoding: 'utf8',

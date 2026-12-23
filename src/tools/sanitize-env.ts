@@ -19,15 +19,6 @@ const SAFE_ENV_PREFIXES = [
   // 它们可在子进程启动时注入 --require/-javaagent 任意代码，构成环境污染
   // 攻击面；不含 KEY/TOKEN/SECRET 关键词，敏感过滤兜不住，必须显式剥离。
   'NODE_PATH', 'KUBECONFIG', 'DOCKER_HOST',
-  // Android 内嵌 payload（issue #559）：随包 node 二进制位于 nativeLibraryDir，
-  // 其 ELF 依赖写的是 `libz.so.1`，而该系统只提供无版本后缀的 `libz.so`——只有
-  // 父进程（客户端启动内核时）注入的 `LD_LIBRARY_PATH=$PREFIX/lib` 能补上。之前
-  // 它不在白名单里，于是 bash 工具 fork 出的子进程丢失该变量，`node`/`npm` 全部
-  // 报 `CANNOT LINK EXECUTABLE "node": library "libz.so.1" not found`。
-  // 放行理由：不是新增能力，只是让子进程继承父进程**已有**的变量（同用户、同进程
-  // 权限，无提权面）；动态链接器在查找路径时本就不区分「谁设置的值」。
-  // 刻意只放行这一个变量——`LD_PRELOAD`/`LD_AUDIT` 见下方 ALWAYS_STRIPPED_ENV。
-  'LD_LIBRARY_PATH',
 ] as const
 
 /**
@@ -60,7 +51,11 @@ export function sanitizeEnv(env: NodeJS.ProcessEnv): Record<string, string | und
     if ((ALWAYS_STRIPPED_ENV as readonly string[]).includes(upper)) continue
     const isSensitive = SENSITIVE_ENV_KEYWORDS.some(kw => upper.includes(kw))
     if (isSensitive) continue
-    const isSafe = SAFE_ENV_PREFIXES.some(prefix => upper.startsWith(prefix))
+    // Android's embedded Node needs the parent's library directory (#559).
+    // Only this exact key may pass, never a family of dynamic linker variables.
+    const isSafe = upper === 'LD_LIBRARY_PATH'
+      ? process.platform === 'android' || Boolean(env.ANDROID_ROOT || env.ANDROID_DATA || env.TERMUX_VERSION)
+      : SAFE_ENV_PREFIXES.some(prefix => upper.startsWith(prefix))
     if (isSafe) {
       clean[key] = value
     }
