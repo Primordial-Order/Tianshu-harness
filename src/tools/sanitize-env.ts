@@ -21,17 +21,41 @@ const SAFE_ENV_PREFIXES = [
   'NODE_PATH', 'KUBECONFIG', 'DOCKER_HOST',
 ] as const
 
-/** Keywords that indicate a sensitive env var — vars containing these substrings are stripped. */
+/**
+ * Keywords that indicate a sensitive env var — vars containing these substrings are stripped.
+ */
 const SENSITIVE_ENV_KEYWORDS = ['KEY', 'TOKEN', 'SECRET', 'PASSWORD', 'CREDENTIAL', 'AUTH', 'PRIVATE'] as const
+
+/**
+ * 启动即执行类变量：无论 `SAFE_ENV_PREFIXES` 将来怎么放宽，这些都必须剥离
+ * （与 `src/mcp/stdio-env.ts` 的 `CODE_EXEC_ENV_VARS`、bash 路径的 issue #137
+ * 硬化对齐）。
+ *
+ * `LD_PRELOAD` 能加载任意 .so 并在子进程启动瞬间执行代码，攻击面与
+ * `NODE_OPTIONS=--require` 同级；`LD_AUDIT` / `DYLD_INSERT_LIBRARIES` 同理。
+ * 它们不含 KEY/TOKEN/SECRET 关键词，敏感关键词过滤兜不住，必须显式拉黑。
+ * 这也是 issue #559 只放行 `LD_LIBRARY_PATH` 而不放行 `LD_` 前缀的原因：
+ * 前缀放行会把整个 `LD_*` 家族一起打开。
+ */
+const ALWAYS_STRIPPED_ENV = [
+  'LD_PRELOAD', 'LD_AUDIT', 'DYLD_INSERT_LIBRARIES',
+  'NODE_OPTIONS', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'JDK_JAVA_OPTIONS',
+] as const
 
 /** Strip sensitive environment variables before passing to child processes. */
 export function sanitizeEnv(env: NodeJS.ProcessEnv): Record<string, string | undefined> {
   const clean: Record<string, string | undefined> = {}
   for (const [key, value] of Object.entries(env)) {
     const upper = key.toUpperCase()
+    // 先拉黑再查白名单：白名单将来放宽也不会漏掉启动即执行类变量。
+    if ((ALWAYS_STRIPPED_ENV as readonly string[]).includes(upper)) continue
     const isSensitive = SENSITIVE_ENV_KEYWORDS.some(kw => upper.includes(kw))
     if (isSensitive) continue
-    const isSafe = SAFE_ENV_PREFIXES.some(prefix => upper.startsWith(prefix))
+    // Android's embedded Node needs the parent's library directory (#559).
+    // Only this exact key may pass, never a family of dynamic linker variables.
+    const isSafe = upper === 'LD_LIBRARY_PATH'
+      ? process.platform === 'android' || Boolean(env.ANDROID_ROOT || env.ANDROID_DATA || env.TERMUX_VERSION)
+      : SAFE_ENV_PREFIXES.some(prefix => upper.startsWith(prefix))
     if (isSafe) {
       clean[key] = value
     }
