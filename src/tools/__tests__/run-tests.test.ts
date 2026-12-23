@@ -4,7 +4,7 @@ import { chmodSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { RUN_TESTS_TOOL, parseOutput, isPythonRunner } from '../run-tests.js'
+import { RUN_TESTS_TOOL, parseOutput } from '../run-tests.js'
 import { buildTestExecutionPlan } from '../test-execution-plan.js'
 import { makeTestDir, cleanupTestDir } from './_test-tmp.js'
 
@@ -385,6 +385,36 @@ process.exit(result.status ?? 1);`)
     } finally {
       await rm(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 50 })
     }
+  })
+
+  it('preserves pytest argv and import root for paths with spaces in a mixed project', { skip: FAKE_PYTEST_SKIP }, async () => {
+    const dir = setupUnmarkedPythonProject()
+    try {
+      writeFileSync(join(dir, 'package.json'), '{}')
+      const files = ['tests/test_example.py', 'tests/test with spaces.py']
+      writeFileSync(join(dir, files[1]!), 'def test_ok(): pass')
+      writeFileSync(join(dir, 'node_modules/.bin/pytest'), `#!/usr/bin/env node
+const assert = require('node:assert/strict')
+assert.deepEqual(process.argv.slice(2), ${JSON.stringify(files)})
+assert.equal(process.env.PYTHONPATH.split(require('node:path').delimiter)[0], process.cwd())
+console.log("2 passed in 0.01s")
+`)
+      const result = await RUN_TESTS_TOOL.execute(makeParams({ files }, dir))
+      assert.equal(result.isError, false, result.content)
+      assert.deepEqual(result.verification?.targetFiles, files)
+    } finally { cleanupTestDir(dir) }
+  })
+
+  it('rejects invalid Python selections before invoking the runner', async () => {
+    const dir = setupUnmarkedPythonProject()
+    try {
+      for (const input of [{ files: ['missing.py'] }, { files: ['tests/test_example.py'], filter: 'x' },
+        { files: [join(dir, 'tests/test_example.py')] }, { files: ['tests/test_example.py', 4] }]) {
+        const result = await RUN_TESTS_TOOL.execute(makeParams(input, dir))
+        assert.equal(result.isError, true)
+        assert.equal(result.errorKind, 'format_error')
+      }
+    } finally { cleanupTestDir(dir) }
   })
 
   it('rejects mixed Python and JS/TS files with an explicit reason', async () => {

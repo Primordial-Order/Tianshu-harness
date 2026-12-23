@@ -2,7 +2,9 @@ import { prepareCompletionCaptureAsync, type AsyncCompletionCapture } from './te
 import { classifyVerificationCommand, verificationArgv, shellWord } from './verification-command.js'
 import { applyBatchCounts, formatTestCounts } from './test-output-counts.js'
 import { DisplayOutputBuffer } from './display-output-buffer.js'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
+import { canonicalTestPath, insideTestRoot } from './test-workspaces.js'
+import { validatePathSafe } from './path-validate.js'
 import { join, delimiter, win32 as winPath, posix as posixPath } from 'node:path'
 import type { Tool, ToolCallParams, ToolResult, VerificationMetadata, VerificationBlockedReason } from './types.js'
 import { track } from './process-tracker.js'
@@ -337,23 +339,22 @@ function buildExecutionEnv(cwd: string, pythonRuntime = false): NodeJS.ProcessEn
   return {
     ...base,
     [pathKey]: [localBin, repoBin, currentPath].filter(Boolean).join(delimiter),
-    // #564 flat-layout：直接 spawn `pytest`（而非 `python3 -m pytest`）时，
-    // sys.path[0] 是 pytest 脚本所在目录而非 cwd，`import calc`（仓库根下的
-    // 平铺模块）直接 ModuleNotFoundError。`python3 -m pytest` 之所以能跑通，
-    // 唯一差别就是 cwd 进了 sys.path——这里把同一语义显式补齐，且不改变
-    // 命令形态（pytest 也可能是 pipeline 里任意 shell 命令，argv 级改写风险更大）。
-    ...(pythonRuntime ? { PYTHONPATH: pythonPathWith(base.PYTHONPATH, cwd) } : {}),
+    // Match python -m pytest for projects with importable modules in the repo root.
+    ...(pythonRuntime ? { PYTHONPATH: [cwd, base.PYTHONPATH].filter(Boolean).join(delimiter) } : {}),
   }
 }
 
-/** Python 测试运行器判定——扩展名/命令名唯一真源，避免各处手抄字符串。 */
-export function isPythonRunner(runner: string): boolean {
-  return /(?:^|[/\\])?(?:python[\d.]*|py|pytest|uv|poetry|hatch|tox|nox|pipenv)$/i.test(runner.trim().split(/\s+/)[0] ?? '')
-    || /^python[\d.]*\s+-m\s+(?:pytest|unittest)$/i.test(runner.trim())
-}
-
-function pythonPathWith(existing: string | undefined, cwd: string): string {
-  return existing ? [cwd, existing].join(delimiter) : cwd
+function pythonTestCommand(cwd: string, files: string[]): RunnableTestCommand | undefined {
+  const root = canonicalTestPath(cwd)
+  const args = [...new Set(files)]
+  for (const file of args) {
+    if (/^[-@]|[\0\r\n]/.test(file) || winPath.isAbsolute(file) || posixPath.isAbsolute(file)) return
+    const check = validatePathSafe(cwd, file, 'read')
+    if (!check.ok || !insideTestRoot(root, canonicalTestPath(check.path))) return
+    try { if (!statSync(check.path).isFile()) return } catch { return }
+  }
+  const display = 'pytest ' + args.map(file => /^[\w./-]+$/.test(file) ? file : shellWord(file)).join(' ')
+  return { type: 'run', command: 'pytest', args, display, runner: 'pytest', scope: 'targeted', targetFiles: args }
 }
 
 export const RUN_TESTS_TOOL: Tool = {
@@ -409,13 +410,15 @@ export const RUN_TESTS_TOOL: Tool = {
     if (query) return query
     const reused = reuseVerification(params, 'run_tests')
     if (reused) return reused
+    const selected = params.input.files
+    const hasPythonFiles = Array.isArray(selected) && selected.some(f => typeof f === 'string' && /\.py$/i.test(f))
+    if (hasPythonFiles && (params.input.deliveryFiles !== undefined || params.input.projects !== undefined
+      || params.input.shard !== undefined || params.input.check !== undefined)) {
+      return { content: 'deliveryFiles、projects、shard、check 仅支持 JS/TS。Python 测试请单独使用 files。', isError: true, errorKind: 'format_error' }
+    }
     if (params.input.deliveryFiles !== undefined) {
       const files = params.input.deliveryFiles
-      // #564：files 含 .py 时 deliveryFiles 组合本身就不支持（JS/TS-only），
-      // 该拒绝应由后方的 Python 分支如实报出，而不是先被快照门禁盖掉。
-      const hasPythonFiles = Array.isArray(params.input.files)
-        && (params.input.files as unknown[]).some(file => typeof file === 'string' && /\.py$/i.test(file))
-      if (!hasPythonFiles && (!Array.isArray(files) || files.length === 0 || files.some(file => typeof file !== 'string' || !file.trim()) || params.candidateSnapshotError || !params.verificationSnapshot?.candidateOnly)) {
+      if (!Array.isArray(files) || files.length === 0 || files.some(file => typeof file !== 'string' || !file.trim()) || params.candidateSnapshotError || !params.verificationSnapshot?.candidateOnly) {
         return { content: params.candidateSnapshotError ?? '候选快照不可用；未运行实时工作区测试，交付验证仍待完成。', isError: true,
           verification: { command: 'run_tests', kind: 'test', status: 'blocked', scope: 'targeted', blockedReason: 'unknown_runner', candidateFiles: Array.isArray(files) ? files.filter((file): file is string => typeof file === 'string') : [] } }
       }
@@ -464,26 +467,14 @@ export const RUN_TESTS_TOOL: Tool = {
       || (params.input.environment === 'candidate' || params.input.environment === 'compare') && params.input.deliveryFiles === undefined && !params.verificationSnapshot) {
       return { content: 'candidate/compare 环境需要 deliveryFiles；workspace 不接受 deliveryFiles。环境选择不扩大测试范围。', isError: true, errorKind: 'format_error' }
     }
-    // #564：files 里的 .py 由 legacy pytest 路径承接（planned 路径只采证
-    // JS/TS 逐文件完成证明）。混合语言的无序豁免不可证明，直接如实拒绝；
-    // deliveryFiles / projects / shard / typecheck 仍是 JS/TS-only 组合。
-    const selectedFiles = Array.isArray(params.input.files) ? params.input.files as string[] : undefined
-    const pythonFiles = selectedFiles?.filter(file => /\.py$/i.test(file)) ?? []
-    const unsupportedCombo = pythonFiles.length > 0
-      && (pythonFiles.length !== selectedFiles!.length ? 'files 不能混合 Python 与 JS/TS 测试文件：两者的完成证明机制不同，不能一次调用混跑。请分开调用。'
-        : params.input.deliveryFiles !== undefined ? 'deliveryFiles 仅支持 JS/TS 候选树；Python 项目请直接用 files=["path/test_x.py"]。'
-        : params.input.projects !== undefined ? 'projects 仅支持 JS/TS 项目的配置项目选择；Python 不支持。'
-        : params.input.shard !== undefined ? 'shard 仅用于取消 Jest/Vitest 分片；Python 不支持。'
-        : '')
-    if (unsupportedCombo) return { content: unsupportedCombo, isError: true, errorKind: 'format_error' }
-    if (pythonFiles.length > 0) {
-      const testCommand = await buildLegacyTestCommand(params.cwd, pythonFiles.join(' '))
-      if (testCommand.type === 'blocked') {
-        const rawPath = await persistRawOutput(params.toolUseId, testCommand.message)
-        return { content: testCommand.message, uiContent: buildUiOutput(testCommand.message, { command: testCommand.display, exitCode: -1, durationMs: 0 }),
-          rawPath, isError: true, verification: buildBlockedVerification(testCommand, Date.now(), testCommand.blockedReason, testCommand.userGuidance) }
+    if (hasPythonFiles) {
+      if (!selected.every((file): file is string => typeof file === 'string' && /\.py$/i.test(file))) {
+        return { content: 'files 不能混合 Python 与 JS/TS 测试文件，请分开运行。', isError: true, errorKind: 'format_error' }
       }
-      return runTestPhases(params, { ...testCommand, targetFiles: pythonFiles }, pythonFiles.join(' '), remaining)
+      if (params.input.filter !== undefined) return { content: 'files 与 filter 互斥。', isError: true, errorKind: 'format_error' }
+      const testCommand = pythonTestCommand(params.cwd, selected)
+      if (!testCommand) return { content: 'Python 测试必须使用仓库内存在的可读文件的相对路径。', isError: true, errorKind: 'format_error' }
+      return runTestPhases(params, testCommand, undefined, remaining)
     }
     if (params.input.deliveryFiles !== undefined || params.input.projects !== undefined || params.input.shard !== undefined || params.input.files !== undefined || existsSync(join(params.cwd, 'package.json')) && !loadDeclaredVerify(params.cwd).test
       && (filter || classifyVerificationCommand('npm test', params.cwd).runner)) {
@@ -627,7 +618,7 @@ export async function runTestCommandIn(
       }
       const child = deps.spawn(spawnSpec.command, spawnSpec.args, {
         cwd,
-        env: { ...buildExecutionEnv(cwd, isPythonRunner(testCommand.runner)), ...completion?.env },
+        env: { ...buildExecutionEnv(cwd, testCommand.runner === 'pytest'), ...completion?.env },
         stdio: ['ignore', 'pipe', 'pipe'],
         shell: spawnSpec.shell,
         // Own process group on POSIX so killProcessTree can reap the whole test
