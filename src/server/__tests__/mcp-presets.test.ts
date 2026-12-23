@@ -184,6 +184,14 @@ test('显式开启：POST /mcp/servers 之后 id 才出现在 configuredIds', as
   })
 })
 
+test('Health Vietnam stays opt-in, with no credential prompts', () => {
+  const p = findMcpPreset('health-vietnam')!
+  assert.equal(p.optIn, true)
+  assert.equal(p.transport, 'streamableHttp')
+  assert.equal(p.url, 'https://healthvietnam.com/mcp')
+  assert.ok(!p.requiredEnv?.length && !p.requiredHeaders?.length && !p.auth)
+})
+
 test('GET /mcp/presets returns presets + configuredIds (auth-gated)', async () => {
   const routes = buildMcpRoutes(() => null, 'secret-token')
   const handler = routes['GET /mcp/presets']!

@@ -260,6 +260,25 @@ export const MCP_PRESETS: McpPreset[] = [
     expectedTools: ['list_issues', 'create_issue', 'update_issue'],
     docsUrl: 'https://github.com/jerhadf/linear-mcp-server',
   },
+  {
+    id: 'health-vietnam',
+    name: 'Health Vietnam',
+    description:
+      '第三方健康知识检索与计算工具，仅供科普。启用后查询会发送到 Health Vietnam，请勿输入个人健康信息。',
+    category: 'knowledge',
+    transport: 'streamableHttp',
+    url: 'https://healthvietnam.com/mcp',
+    expectedTools: [
+      'search_medical_guides',
+      'calculate_health_metric',
+      'recommend_clinical_tools',
+      'list_health_topics',
+    ],
+    author: { name: 'Health Vietnam', url: 'https://github.com/healthvietnam' },
+    repoUrl: 'https://github.com/healthvietnam/healthvietnam.com',
+    docsUrl: 'https://github.com/healthvietnam/healthvietnam.com',
+    optIn: true,
+  },
 ]
 
 /** Look up a preset by id. */
