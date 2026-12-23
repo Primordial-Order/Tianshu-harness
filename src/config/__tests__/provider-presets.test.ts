@@ -250,7 +250,7 @@ describe('provider presets', () => {
     const provider = preset.provider
     assert.equal(preset.defaultModelId, 'MiniMax-M3.1-Flash')
     assert.equal(provider.baseUrl, 'https://api.minimax.io/v1')
-    assert.deepEqual(provider.models.map(model => model.id), ['MiniMax-M3.1-Flash', 'MiniMax-M3'])
+    assert.deepEqual(provider.models.map(model => model.id), ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3'])
 
     const flash = provider.models[0]!
     assert.equal(flash.contextWindow, 1_000_000)
@@ -260,7 +260,11 @@ describe('provider presets', () => {
     assert.deepEqual(flash.pricing, { input: 0.15, output: 0.6, cacheRead: 0.015 })
     assert.equal(resolveEffortSupported('minimax', provider, flash.capabilities), true)
 
-    const m3 = provider.models[1]!
+    const m4 = provider.models[1]!
+    assert.deepEqual(m4.pricing, { input: 0.8, output: 3.1, cacheRead: 0.05 })
+    assert.equal(resolveEffortSupported('minimax', provider, m4.capabilities), true)
+
+    const m3 = provider.models[2]!
     assert.equal(m3.contextWindow, 1_000_000)
     assert.equal(m3.supportsVision, true)
     assert.equal(m3.supportsVideo, true)

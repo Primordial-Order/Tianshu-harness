@@ -62,6 +62,7 @@ const MODEL_SYNONYMS: Record<string, string> = {
   'mimo-ultra': 'mimo-v2.6-pro',
   'minimax': 'MiniMax-M3.1-Flash',
   'minimax-m3.1-flash': 'MiniMax-M3.1-Flash',
+  'minimax-m4': 'MiniMax-M4',
   'minimax-m3': 'MiniMax-M3',
   'sf-v4-pro': 'deepseek-ai/DeepSeek-V4-Pro',
   'sf-v4-flash': 'deepseek-ai/DeepSeek-V4-Flash',
