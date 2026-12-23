@@ -264,7 +264,7 @@ export const MCP_PRESETS: McpPreset[] = [
     id: 'health-vietnam',
     name: 'Health Vietnam',
     description:
-      '15 种语言循证健康知识库与 41 个 WHO 亚太临床/营养计算器（非诊断用途、只读知识服务，免 API Key 开箱可用）',
+      '第三方健康知识检索与计算工具，仅供科普。启用后查询会发送到 Health Vietnam，请勿输入个人健康信息。',
     category: 'knowledge',
     transport: 'streamableHttp',
     url: 'https://healthvietnam.com/mcp',
