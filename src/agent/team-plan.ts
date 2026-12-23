@@ -136,7 +136,7 @@ function extractFiles(text: string): string[] {
 
 function isValidPathCandidate(candidate: string): boolean {
   if (!candidate || candidate.startsWith('..') || candidate.startsWith('/')) return false
-  if (candidate.includes('://')) return false
+  if (candidate.includes('://') || candidate.includes('\\') || candidate.split('/').includes('..')) return false
   if (/^(src|docs|specs|test|tests|\.rivet)\//.test(candidate)) return true
   if (/^(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+\.(?:[cm]?[jt]sx?|py|go|rs|c|cpp|h|hpp|java|kt|rb|sh|json|md|ya?ml|toml|css|scss|html|txt)$/i.test(candidate)) return true
   if (/^(?:Makefile|Dockerfile|package\.json|pyproject\.toml|Cargo\.toml|go\.mod)$/i.test(candidate)) return true

@@ -219,6 +219,9 @@ describe('W4 worker session id de-collision', () => {
     const pureCjkSession = deriveWorkerSessionId('独立任务')
     assert.match(pureCjkSession, /^worker-task-[a-f0-9]{8}$/)
     assert.ok(isValidSessionId(pureCjkSession))
+    const longOrder = 'build-'.repeat(40)
+    assert.ok(isValidSessionId(deriveWorkerSessionId(longOrder, 'first')))
+    assert.notEqual(deriveWorkerSessionId(longOrder, 'first'), deriveWorkerSessionId(longOrder, 'second'))
   })
 
   it('re-dispatching the same stable batch order id yields a fresh session nonce each time', async () => {

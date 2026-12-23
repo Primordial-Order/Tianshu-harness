@@ -1,10 +1,10 @@
 import type { CommitVersion, VersionDiffKind } from './commit-version.js'
-import { diffCommitVersion } from './commit-version.js'
+import { commitPaths, diffCommitVersion } from './commit-version.js'
 import { captureCommitVersionAsync, captureCommitVersionDetailed, type CommitVersionCapture } from './commit-version-async.js'
 import { gitCommand } from '../tools/git-command.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { existsSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 export interface ScopedCommitInput {
   cwd: string
@@ -222,12 +222,12 @@ export async function commitScopedFiles(input: ScopedCommitInput): Promise<Scope
 }
 
 function normalizeFiles(cwd: string, files: string[]): string[] {
-  const normalized = files
+  const normalized = commitPaths(files)
     .map(file => {
       const resolved = resolve(cwd, file)
       const rel = relative(cwd, resolved)
       if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return null
-      return rel.replace(/\\/g, '/')
+      return rel.split(sep).join('/')
     })
     .filter((file): file is string => file !== null)
   return [...new Set(normalized)].sort((a, b) => a.localeCompare(b))

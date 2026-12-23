@@ -7,14 +7,19 @@ import { normalizeEolBytes } from '../utils/eol-bytes.js'
 
 export interface CommitVersion { head: string; index: string; files: string }
 
+/** Use the same repo-relative paths for sorting, hashing, reading and staging. */
+export function commitPaths(files: string[]): string[] {
+  return [...new Set(files.map(file => file.replaceAll('\\', '/')))].sort()
+}
+
 /** Hash only selected file bytes; never inspect credentials or escape the checkout. */
 export function captureCommitVersion(cwd: string, files: string[]): CommitVersion | null {
   const hash = createHash('sha256')
   const root = resolve(cwd)
-  for (const file of [...new Set(files)].sort()) {
+  for (const file of commitPaths(files)) {
     const path = resolve(root, file), rel = relative(root, path)
     if (isAbsolute(rel) || rel.startsWith('..') || detectSensitiveFile(file).sensitive) return null
-    hash.update(file.replace(/\\/g, '/'))
+    hash.update(file)
     try {
       const actual = realpathSync(path), inside = relative(realpathSync(root), actual)
       if (isAbsolute(inside) || inside.startsWith('..')) return null
