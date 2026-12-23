@@ -295,7 +295,7 @@ describe('/review off|on|status — 会话级审查门开关', () => {
   })
 
   it('非法对象参数（range 缺 ..、files 为空）报错而非静默回落', async () => {
-    for (const raw of ['range=feature', 'files=[]', 'commit_ref=']) {
+    for (const raw of ['range=feature', 'range=a..b..c', 'range=a...b', 'files=[]', 'files=[broken', 'files=a,,b', 'commit_ref=', 'commit_ref=invalid']) {
       let captured = ''
       let called = false
       const ctx = makeCtx({ parts: ['/review', raw],
@@ -305,6 +305,17 @@ describe('/review off|on|status — 会话级审查门开关', () => {
       assert.equal(called, false, raw)
       assert.match(captured, /用法|Usage/, raw)
     }
+  })
+
+  it('keeps bracketed review paths together and rejects repeated targets', async () => {
+    let selected: Record<string, unknown> | undefined
+    await handleSlashCommand(makeCtx({ parts: ['/review', 'files=[a.ts,', 'b', 'c.ts]', 'layout'],
+      runIndependentReview: async value => { selected = value; return { content: 'ok' } } }))
+    assert.deepEqual(selected?.files, ['a.ts', 'b c.ts'])
+    assert.equal(selected?.focus, 'layout')
+    const invalid = resolveAppPromptInput('/review files=a files=b', '/cwd')!
+    assert.match(invalid.prompt, /互斥/)
+    assert.equal(invalid.requiredTools, undefined)
   })
 
   it('minimal preset：#563 期望 /review 执行时把 review_changes 挂到主 agent', async () => {

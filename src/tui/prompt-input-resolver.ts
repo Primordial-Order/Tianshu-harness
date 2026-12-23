@@ -39,9 +39,16 @@ export type ReviewTargetParse =
 export const REVIEW_TARGET_USAGE = '用法：/review [max] [files=[...] | commit_ref=<sha> | range=A..B] [focus]'
 
 function parseFilesValue(raw: string): string[] | null {
-  const inner = raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw
-  const files = inner.split(',').map(s => s.trim()).filter(Boolean)
-  return files.length > 0 ? files : null
+  if (raw.startsWith('[') !== raw.endsWith(']')) return null
+  const inner = raw.startsWith('[') ? raw.slice(1, -1).trim() : raw
+  if (inner.startsWith('"')) {
+    try {
+      const files = JSON.parse(raw)
+      return Array.isArray(files) && files.length && files.every(f => typeof f === 'string' && f.trim()) ? files : null
+    } catch { return null }
+  }
+  const files = inner.split(',').map(s => s.trim())
+  return files.every(f => f && !/[\[\]"]/.test(f)) ? files : null
 }
 
 /**
@@ -54,15 +61,19 @@ export function parseReviewTargetArgs(tokens: readonly string[]): ReviewTargetPa
   const args: ReviewTargetArgs = {}
   const focusParts: string[] = []
   let seen: 'files' | 'commit_ref' | 'range' | undefined
-  for (const token of tokens) {
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!
     const m = token.match(/^(files|commit_ref|range)=(.*)$/)
     if (!m) {
       focusParts.push(token)
       continue
     }
     const key = m[1] as 'files' | 'commit_ref' | 'range'
-    const raw = m[2]!
-    if (seen && seen !== key) {
+    let raw = m[2]!
+    if (key === 'files' && raw.startsWith('[')) {
+      while (!raw.endsWith(']') && i + 1 < tokens.length) raw += ' ' + tokens[++i]
+    }
+    if (seen) {
       return { ok: false, error: `files/commit_ref/range 互斥，只能指定一个（已指定 ${seen}，又给了 ${key}）。${REVIEW_TARGET_USAGE}` }
     }
     seen = key
@@ -71,11 +82,11 @@ export function parseReviewTargetArgs(tokens: readonly string[]): ReviewTargetPa
       if (!files) return { ok: false, error: `files 参数无效：${raw}（应为 files=[a.ts,b.ts] 或 files=a.ts,b.ts）。${REVIEW_TARGET_USAGE}` }
       args.files = files
     } else if (key === 'commit_ref') {
-      if (!raw.trim()) return { ok: false, error: `commit_ref 参数无效：不能为空。${REVIEW_TARGET_USAGE}` }
+      if (!/^[a-f0-9]{4,64}$/i.test(raw)) return { ok: false, error: `commit_ref 参数无效：需要提交 SHA。${REVIEW_TARGET_USAGE}` }
       args.commit_ref = raw.trim()
     } else {
-      const [base, head] = raw.split('..')
-      if (!raw.includes('..') || !base?.trim() || !head?.trim()) {
+      const refs = raw.split('..')
+      if (refs.length !== 2 || !refs.every(ref => /^[\p{L}\p{N}_][\p{L}\p{N}_./-]*(?:[~^]\d*)*$/u.test(ref) && !ref.endsWith('.'))) {
         return { ok: false, error: `range 参数无效：${raw} 不是合法区间（应为 A..B，例如 range=main..feature）。${REVIEW_TARGET_USAGE}` }
       }
       args.range = raw.trim()
@@ -115,7 +126,7 @@ export function resolveAppPromptInput(
     const tokens = reviewMatch[2]?.trim() ? reviewMatch[2]!.trim().split(/\s+/) : []
     const parsed = parseReviewTargetArgs(tokens)
     if (!parsed.ok) {
-      return { prompt: `User typed "${input}" which is not a valid /review target: ${parsed.error} Usage: /review [max] [files=[...] | commit_ref=<sha> | range=A..B] [focus].`, requiredTools: ['review_changes'] }
+      return { prompt: `Invalid /review target. Show this usage and stop without calling any tools. ${parsed.error} Usage: ${REVIEW_TARGET_USAGE}` }
     }
     const { files, commit_ref, range, focus } = parsed.args
     const depth = kw === 'max' || kw === 'l3' ? 'max' : 'default'
