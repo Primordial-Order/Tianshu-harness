@@ -7,6 +7,7 @@ import type { TuiApp } from '../app.js'
 import type { LiveRegionLine } from '../live-engine.js'
 import { renderPager, type PagerData } from '../../format/overlay.js'
 import { getTheme } from '../../theme.js'
+import { displayWidth, ambiguousWideEnabled } from '../../width.js'
 
 const tick = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms))
 const occurrences = (text: string, needle: string) => text.split(needle).length - 1
@@ -68,6 +69,106 @@ function ordinaryTool(app: TuiApp, id: string, output: string, rawPath?: string,
   app.callbacks.onToolUse(id, 'run_tests', { command: `command-${id}`, fullParameter: `parameter-${id}` })
   app.callbacks.onToolResult(id, 'run_tests', output, isError, rawPath)
 }
+
+test('classic exploration spans intermediate turns with one summary and ordered details', async t => {
+  const { app } = makeApp({ cols: 142, rows: 38 })
+  t.after(() => app.dispose())
+  app.registerOverlays({})
+  app.setCwd('/work/demo')
+  const live = captureLive(app)
+  const command = 'cd /work/demo && grep -n "' + 'needle'.repeat(20) + '" src/server/a.ts'
+  for (let i = 0; i < 12; i++) {
+    const name = i % 2 ? 'read_file' : 'bash'
+    app.callbacks.onToolUse(String(i), name, i % 2 ? { file_path: '/work/demo/src/server/a.ts' } : { command })
+    app.callbacks.onToolResult(String(i), name, 'BODY_' + i + '_END', false)
+    app.callbacks.onTurnComplete({}, i + 1, false)
+    await tick(0)
+  }
+  live.render()
+  assert.ok(live.lines().some(row => plain(row.text).includes('12 工具')))
+  app.callbacks.onTextDelta('ANSWER_AFTER_EXPLORATION')
+  app.callbacks.onTurnComplete({}, 13, true)
+  await tick()
+  const history = plain(app.getScrollbackContent())
+  assert.match(history, /12 工具 · 阅读 6 · 命令 6/)
+  assert.equal(occurrences(history, '/pager'), 1)
+  assert.doesNotMatch(history, /Enter 查看详情|\/work\/demo|BODY_/)
+  assert.ok(history.indexOf('12 工具') < history.indexOf('ANSWER_AFTER_EXPLORATION'), history)
+  openLastTool(app)
+  const detail = pagerText(app)
+  assert.ok(detail.includes(command), 'the full original command must survive narrow headers')
+  assert.ok(detail.includes('/work/demo/src/server/a.ts'))
+  let last = -1
+  for (let i = 0; i < 12; i++) {
+    const at = detail.indexOf('BODY_' + i + '_END')
+    assert.ok(at > last, 'every result survives in execution order')
+    last = at
+  }
+})
+
+test('classic tool titles shorten only the session cwd and preserve error boundaries', async t => {
+  const { app } = classicApp()
+  t.after(() => app.dispose())
+  app.setCwd('/work/project')
+  app.callbacks.onToolUse('r', 'read_file', { file_path: '/work/project/src/main.ts' })
+  app.callbacks.onToolResult('r', 'read_file', 'body', false)
+  app.callbacks.onTurnComplete({}, 1, false)
+  await tick()
+  app.callbacks.onToolUse('b', 'bash', { command: 'cd "/work/project" && npm test' })
+  app.callbacks.onToolResult('b', 'bash', 'TEST_FAILURE', true)
+  const history = plain(app.getScrollbackContent())
+  assert.match(history, /Read\s+src\/main\.ts/)
+  assert.match(history, /Run\s+npm test.*失败/)
+  assert.ok(history.indexOf('TEST_FAILURE') > history.indexOf('src/main.ts'))
+  assert.doesNotMatch(history, /\/work\/project|Enter 查看详情/)
+  app.callbacks.onToolUse('w', 'write_file', { file_path: '/work/project-other/src/main.ts' })
+  app.callbacks.onToolResult('w', 'write_file', 'ok', false)
+  assert.ok(plain(app.getScrollbackContent()).includes('/work/project-other/src/main.ts'))
+})
+
+test('a narrow tool summary keeps counts and the filename instead of clipping them behind the path', async t => {
+  for (const cols of [20, 40, 80]) {
+    const { app } = makeApp({ cols, rows: 24 })
+    t.after(() => app.dispose())
+    app.setCwd('/repo')
+    for (let i = 0; i < 2; i++) {
+      app.callbacks.onToolUse(String(i), 'read_file', { file_path: '/repo/src/test.ts' })
+      app.callbacks.onToolResult(String(i), 'read_file', 'demo', false)
+      app.callbacks.onTurnComplete({}, i + 1, false)
+      await tick(0)
+    }
+    app.commitStatic('boundary')
+    app.callbacks.onToolUse('r', 'read_file', { file_path: '/repo/' + '长目录/'.repeat(10) + 'core.ts' })
+    app.callbacks.onToolResult('r', 'read_file', 'demo', false)
+    app.callbacks.onTurnComplete({}, 3, true)
+    await tick()
+    const rows = plain(app.getScrollbackContent()).split('\n').filter(row => row.includes('/pager'))
+    assert.equal(rows.length, 2)
+    assert.match(rows[0]!, /2 项|阅读 2/)
+    assert.doesNotMatch(rows[1]!, /……/)
+    if (cols >= 40) assert.match(rows[1]!, /core\.ts/)
+    for (const row of rows) assert.ok(displayWidth(row, { ambiguousAsWide: ambiguousWideEnabled() }) < cols, row)
+  }
+})
+
+test('long exploration commits bounded groups and does not duplicate them at the final boundary', async t => {
+  const { app } = classicApp()
+  t.after(() => app.dispose())
+  for (let i = 1; i <= 17; i++) {
+    app.callbacks.onToolUse(String(i), 'read_file', { file_path: 'file-' + i + '.ts' })
+    app.callbacks.onToolResult(String(i), 'read_file', 'ok', false)
+    app.callbacks.onTurnComplete({}, i, false)
+    await tick(0)
+  }
+  const partial = plain(app.getScrollbackContent())
+  assert.match(partial, /16 工具 · 阅读 16/)
+  assert.ok(!partial.includes('file-17.ts'))
+  app.callbacks.onTurnComplete({}, 18, true)
+  await tick()
+  const final = plain(app.getScrollbackContent())
+  assert.equal(occurrences(final, '16 工具'), 1)
+  assert.equal(occurrences(final, 'file-17.ts'), 1)
+})
 
 test('controller consumes settled tool details in actual recency order', () => {
   const controller = new ToolGroupController()
@@ -458,9 +559,16 @@ test('an active read error commits its title and tail immediately and a late suc
   const delayed = plain(app.getScrollbackContent())
   assert.ok(!delayed.includes('late-success.ts'), 'successful late results still aggregate instead of committing immediately')
   assert.equal((app as any).toolGroupController.isActiveGroup(), true)
+  const live = captureLive(app)
   app.callbacks.onTurnComplete({}, 1, false)
   await tick()
-  assert.ok(plain(app.getScrollbackContent()).includes('late-success.ts'))
+  live.render()
+  assert.ok(live.lines().some(row => plain(row.text).includes('late-success.ts')))
+  app.callbacks.onTurnComplete({}, 2, true)
+  await tick()
+  const history = plain(app.getScrollbackContent())
+  assert.equal(occurrences(history, 'late-success.ts'), 1)
+  assert.ok(history.indexOf('late-success.ts') > history.indexOf('ACTIVE_ERROR_5'))
 })
 
 test('detail search crosses soft wraps and keeps the current match visible after resize', t => {

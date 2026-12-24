@@ -1,6 +1,9 @@
 import type { RivetTheme } from '../theme.js'
+import { color } from '../engine/ansi.js'
+import { ambiguousWideEnabled, displayWidth } from '../width.js'
+import { formatElapsed } from '../tool-elapsed.js'
 import { useAsciiGlyphs } from '../term-caps.js'
-import { formatCollapsedToolDetailLine } from './tool-card.js'
+import { collapsedTitleColumns, formatCollapsedToolDetailLine } from './tool-card.js'
 import { formatCollapsedGroup, type CollapsedReadSearchGroup } from './collapsed-read-search.js'
 import { formatCollapsedBashGroup, type CollapsedBashGroup } from './collapsed-bash.js'
 import { EXPAND_HINT } from '../truncation-marker.js'
@@ -14,10 +17,12 @@ export interface CollapsedProcessGroup {
   bashGroups: CollapsedBashGroup[]
   orderedGroups?: CollapsedProcessSegment[]
   startMs: number
+  endMs?: number
 }
 
 export interface FormatCollapsedProcessInput {
   process: CollapsedProcessGroup
+  cwd?: string
   theme: RivetTheme
   columns?: number
   expandHint?: string
@@ -31,10 +36,11 @@ export function collapsedProcessToolCount(process: CollapsedProcessGroup): numbe
 export function formatCollapsedProcess(input: FormatCollapsedProcessInput): string[] {
   const { process, theme } = input
   if (process.readGroups.length + process.bashGroups.length === 1) {
+    const options = { theme, cwd: input.cwd, columns: input.columns, expandHint: input.expandHint, endMs: process.endMs }
     if (process.readGroups.length === 1) {
-      return formatCollapsedGroup({ group: process.readGroups[0]!, theme, columns: input.columns, expandHint: input.expandHint })
+      return formatCollapsedGroup({ group: process.readGroups[0]!, ...options })
     }
-    return formatCollapsedBashGroup({ group: process.bashGroups[0]!, theme, columns: input.columns, expandHint: input.expandHint })
+    return formatCollapsedBashGroup({ group: process.bashGroups[0]!, ...options })
   }
 
   let reads = 0, searches = 0, lists = 0, commands = 0
@@ -49,16 +55,24 @@ export function formatCollapsedProcess(input: FormatCollapsedProcessInput): stri
   for (const group of process.bashGroups) commands += group.entries.filter(entry => entry.completed).length
   const tools = reads + searches + lists + commands
   if (!tools) return []
-  const parts = [`执行过程 · ${tools} 工具`]
+  const parts: string[] = []
   if (searches) parts.push(`搜索 ${searches}`)
   if (reads) parts.push(`阅读 ${reads}`)
   if (lists) parts.push(`列表 ${lists}`)
   if (commands) parts.push(`命令 ${commands}`)
-  const elapsed = Math.max(0, Date.now() - process.startMs)
-  parts.push(elapsed >= 1000 ? `${(elapsed / 1000).toFixed(1)}s` : `${elapsed}ms`)
+  const elapsed = formatElapsed((process.endMs ?? Date.now()) - process.startMs)
   const glyph = useAsciiGlyphs() ? '+' : '✓'
-  const summary = `${glyph} ${parts.join(' · ')}`
-  return [formatCollapsedToolDetailLine(summary, input.expandHint ?? EXPAND_HINT, theme, input.columns)]
+  const hint = input.expandHint ?? EXPAND_HINT
+  const counts = parts.join(' · ')
+  const full = `执行过程 · ${tools} 工具 · ${counts} · ${elapsed}`
+  // 列数不足时按信息层次精简，避免把「命令 6」裁成半句话。
+  const width = collapsedTitleColumns(input.columns, hint) - 1
+  const wide = { ambiguousAsWide: ambiguousWideEnabled() }
+  const label = [full, `${counts} · ${elapsed}`, counts].find(
+    text => displayWidth(`${glyph} ${text}`, wide) <= width,
+  ) ?? `${tools} 项`
+  const summary = color(glyph, theme.success) + ' ' + color(label, theme.muted)
+  return [formatCollapsedToolDetailLine(summary, hint, theme, input.columns)]
 }
 
 export function formatCollapsedProcessDetails(input: FormatCollapsedProcessInput): string[] {

@@ -11,7 +11,7 @@
 import { color } from '../engine/ansi.js'
 import type { RivetTheme } from '../theme.js'
 import { ambiguousWideEnabled, displayWidth, truncateToDisplayWidth } from '../width.js'
-import { formatCollapsedToolDetailLine, formatToolCard } from './tool-card.js'
+import { collapsedTitleColumns, formatCollapsedToolDetailLine, formatToolCard } from './tool-card.js'
 import { EXPAND_HINT } from '../truncation-marker.js'
 
 // ── Types ──────────────────────────────────────────────────────
@@ -123,6 +123,8 @@ export function buildBashLiveSummaryText(group: CollapsedBashGroup): string {
 
 export interface FormatCollapsedBashGroupInput {
   group: CollapsedBashGroup
+  cwd?: string
+  endMs?: number
   expanded?: boolean
   theme: RivetTheme
   columns?: number
@@ -136,7 +138,7 @@ export function formatCollapsedBashGroup(input: FormatCollapsedBashGroupInput): 
   const widthOptions = { ambiguousAsWide: ambiguousWideEnabled() }
   const fit = (line: string) => displayWidth(line, widthOptions) > width
     ? truncateToDisplayWidth(line, width - displayWidth('…', widthOptions), widthOptions) + '…' : line
-  const elapsed = Math.max(0, Date.now() - group.startMs)
+  const elapsed = Math.max(0, (input.endMs ?? Date.now()) - group.startMs)
   const elapsedStr = elapsed > 1000 ? (elapsed / 1000).toFixed(1) + 's' : elapsed + 'ms'
   const completed = group.entries.filter(entry => entry.completed)
   const expandHint = input.expandHint ?? EXPAND_HINT
@@ -147,8 +149,10 @@ export function formatCollapsedBashGroup(input: FormatCollapsedBashGroupInput): 
   const shown = expanded ? completed : completed.filter(entry => entry.isError || group.entries.length === 1)
   for (const entry of shown) {
     const card = formatToolCard({
-      toolName: 'bash', toolInput: { command: entry.command }, content: entry.content ?? '', rawPath: expanded ? entry.rawPath : undefined, isError: entry.isError,
-      columns: input.columns, maxLines: 3, expanded, expandHint: input.expandHint,
+      toolName: 'bash', toolInput: { command: entry.command }, cwd: input.cwd,
+      content: expanded ? entry.content ?? '' : '', rawPath: expanded ? entry.rawPath : undefined, isError: entry.isError,
+      columns: !expanded && group.entries.length === 1 ? collapsedTitleColumns(input.columns, expandHint) : input.columns,
+      maxLines: 3, expanded, expandHint: input.expandHint,
     }, theme)
     if (expanded) lines.push(...card)
     else {

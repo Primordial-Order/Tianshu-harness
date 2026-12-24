@@ -40,6 +40,7 @@ export class ToolGroupController {
   private processBashGroups: CollapsedBashGroup[] = []
   private processGroups: CollapsedProcessSegment[] = []
   private processStartMs = 0
+  private stagedProcess: CollapsedProcessGroup | null = null
   private lastCollapsedProcess: CollapsedProcessGroup | null = null
   private detailSequence = 0
   private lastTruncatedToolSequence = 0
@@ -118,33 +119,48 @@ export class ToolGroupController {
     this.publishProcessDetail()
   }
 
-  private processSnapshot(): CollapsedProcessGroup | null {
-    const process = {
+  /** 只在组变化时建快照。打开详情不会消耗主屏上的预览。 */
+  processSnapshot(): CollapsedProcessGroup | null {
+    return this.stagedProcess
+  }
+
+  /** 长时间无人交互的连续探索也要分段落盘，限制跨轮保留的结果量。 */
+  processAtLimit(): boolean {
+    if (!this.stagedProcess) return false
+    if (collapsedProcessToolCount(this.stagedProcess) >= 16) return true
+    let chars = 0
+    for (const segment of this.processGroups) {
+      for (const entry of segment.group.entries) {
+        if (!entry.completed) continue
+        chars += entry.content?.length ?? 0
+        if (chars >= 256 * 1024) return true
+      }
+    }
+    return false
+  }
+
+  private publishProcessDetail(): void {
+    this.stagedProcess = {
       readGroups: [...this.processReadGroups],
       bashGroups: [...this.processBashGroups],
       orderedGroups: [...this.processGroups],
       startMs: this.processStartMs,
+      endMs: Date.now(),
     }
-    return collapsedProcessToolCount(process) > 0 ? process : null
-  }
-
-  private publishProcessDetail(): void {
-    const process = this.processSnapshot()
-    if (!process) return
-    this.lastCollapsedProcess = process
+    this.lastCollapsedProcess = this.stagedProcess
     this.lastCollapsedProcessSequence = this.nextDetailSequence()
   }
 
   commitProcess(): CollapsedProcessGroup | null {
     const process = this.processSnapshot()
+    if (!process) return null
+    this.stagedProcess = null
     this.processReadGroups = []
     this.processBashGroups = []
     this.processGroups = []
     this.processStartMs = 0
-    if (process) {
-      this.lastCollapsedProcess = process
-      this.lastCollapsedProcessSequence = this.nextDetailSequence()
-    }
+    this.lastCollapsedProcess = process
+    this.lastCollapsedProcessSequence = this.nextDetailSequence()
     return process
   }
 

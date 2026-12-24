@@ -30,6 +30,8 @@ import { EXPAND_HINT, truncationHint } from '../truncation-marker.js'
 const WIDE = { get ambiguousAsWide(): boolean { return ambiguousWideEnabled() } }
 
 export interface FormatToolCardInput {
+  /** 仅用于显示相对路径，链接和详情仍用原输入。 */
+  cwd?: string
   /** 工具名称 */
   toolName: string
   /** 工具输出内容 */
@@ -113,23 +115,43 @@ function indentBody(bodyLines: readonly string[], indent: string, theme: RivetTh
     `${indent}${i === 0 ? color(BODY_FIRST_PREFIX, theme.dim) : BODY_CONT_PREFIX}${line}`)
 }
 
-function toolObject(toolName: string, input?: Record<string, unknown>, rawPath?: string): string {
+function toolObject(toolName: string, input?: Record<string, unknown>, rawPath?: string, cwd?: string): string {
   const family = getToolFamily(toolName).family
   const value = family === 'run' ? input?.command
     : family === 'read' || family === 'write' ? input?.file_path ?? input?.path ?? rawPath
     : family === 'find' ? input?.pattern ?? input?.query : undefined
-  return typeof value === 'string' ? value.split('\n')[0]! : input ? toolArgSummary(toolName, input) : rawPath ?? ''
+  if (typeof value !== 'string') return input ? toolArgSummary(toolName, input) : rawPath ?? ''
+  const line = value.split('\n')[0]!
+  if (!cwd) return line
+  const root = cwd.replace(/[\\/]+$/, '')
+  if (!root) return line
+  if (family === 'read' || family === 'write') {
+    if (line === root) return '.'
+    if (line.startsWith(root + '/') || line.startsWith(root + '\\')) return line.slice(root.length + 1) || '.'
+  }
+  if (toolName === 'bash') {
+    // 只省略明确回到当前目录的前缀，保留切换到其他目录的上下文。
+    const prefix = /^cd\s+(?:'([^']+)'|"([^"$`]+)"|([^\s;&|$`"'\\]+))\s*&&\s*(?=\S)/.exec(line)
+    if (prefix && (prefix[1] ?? prefix[2] ?? prefix[3]) === root) return line.slice(prefix[0].length)
+  }
+  return line
 }
 
 function toolHeader(toolName: string, object: string, glyph: string, status: string, elapsedMs: number | undefined, theme: RivetTheme, columns?: number, depth = 0, linkPath?: string): string {
   let prefix = `${'  '.repeat(depth)}${glyph} ${toolTitleHead(toolName)}`
   const statusText = `${status}${elapsedMs === undefined ? '' : ` ${formatElapsed(elapsedMs)}`}`
   const width = columns === undefined ? Number.POSITIVE_INFINITY : Math.max(0, columns - 1)
-  const suffix = `${displayWidth(prefix + ' · ' + statusText, WIDE) > width ? ' ' : ' · '}${statusText}`
+  // 窄屏已有成功对勾，优先保留目标。失败、等待和运行中仍始终显示状态。
+  const suffix = status === '完成' && displayWidth(prefix + '  ' + object + ' · ' + statusText, WIDE) > width
+    ? '' : `${displayWidth(prefix + ' · ' + statusText, WIDE) > width ? ' ' : ' · '}${statusText}`
   const prefixBudget = Math.max(0, width - displayWidth(suffix, WIDE))
   const ellW = displayWidth('…', WIDE)
   if (displayWidth(prefix, WIDE) > prefixBudget) prefix = `${truncateToDisplayWidth(prefix, Math.max(0, prefixBudget - ellW), WIDE)}${prefixBudget >= ellW ? '…' : ''}`
   const budget = Math.max(0, width - displayWidth(prefix + suffix, WIDE) - 2)
+  if (linkPath && displayWidth(object, WIDE) > budget && ['read', 'write'].includes(getToolFamily(toolName).family)) {
+    const file = basenamePortable(object)
+    if (file && file !== object) object = displayWidth('…/' + file, WIDE) <= budget ? '…/' + file : file
+  }
   const clipped = displayWidth(object, WIDE) > budget ? `${truncateToDisplayWidth(object, Math.max(0, budget - ellW), WIDE)}${budget >= ellW ? '…' : ''}` : object
   const statusColor = status === '失败' ? theme.error : status === '等待回答' ? theme.warning : status === '运行中' ? theme.muted : theme.success
   const label = color(clipped, theme.muted)
@@ -148,14 +170,20 @@ export function formatToolCard(input: FormatToolCardInput, theme: RivetTheme): s
     : row)
 }
 
-export function formatCollapsedToolDetailLine(line: string, expandHint: string, theme: RivetTheme, columns?: number): string {
+function detailLayout(columns: number | undefined, expandHint: string) {
   const width = Math.max(2, (columns ?? 80) - 1)
   const hint = displayWidth(expandHint, WIDE) > width && expandHint.startsWith('/pager') ? '/pager' : expandHint
   const suffix = ` · ${hint}`
-  if (displayWidth(line + suffix, WIDE) <= width) {
-    return `${line}${color(suffix, theme.muted)}`
-  }
-  const contentBudget = width - displayWidth(suffix, WIDE)
+  return { hint, suffix, contentBudget: width - displayWidth(suffix, WIDE) }
+}
+
+/** 与 toolHeader 一样预留行尾一列。标题与展开键各自只裁切一次。 */
+export function collapsedTitleColumns(columns: number | undefined, expandHint: string): number {
+  return Math.max(1, detailLayout(columns, expandHint).contentBudget + 1)
+}
+
+export function formatCollapsedToolDetailLine(line: string, expandHint: string, theme: RivetTheme, columns?: number): string {
+  const { hint, suffix, contentBudget } = detailLayout(columns, expandHint)
   if (contentBudget <= 0) return color(hint, theme.muted)
   const ellW = displayWidth('…', WIDE)
   const clipped = displayWidth(line, WIDE) > contentBudget
@@ -229,8 +257,10 @@ function formatToolCardRows(input: FormatToolCardInput, theme: RivetTheme): stri
     ?? (typeof toolInput?.path === 'string' ? toolInput.path : undefined)
     ?? (typeof toolInput?.file_path === 'string' ? toolInput.file_path : undefined)
   const status = isError ? '失败' : isQuestion ? '等待回答' : streaming ? '运行中' : '完成'
-  const object = toolObject(toolName, toolInput, rawPath)
-  const header = toolHeader(toolName, object, bulletGlyph, status, elapsedMs, theme, input.columns, depth, linkPath)
+  const object = toolObject(toolName, toolInput, rawPath, expanded ? undefined : input.cwd)
+  // 详情页自行软换行；在这里裁剪会永久丢掉长命令的尾部。
+  const columns = expanded && toolInput && !input.showParameters ? undefined : input.columns
+  const header = toolHeader(toolName, object, bulletGlyph, status, elapsedMs, theme, columns, depth, linkPath)
   const rawPathInTitle = rawPath !== undefined && header.replace(ANSI_SEQ_RE, '').includes(rawPath)
 
   const lines: string[] = [header]
@@ -400,6 +430,7 @@ export function isToolCardTruncated(input: Pick<FormatToolCardInput, 'toolName' 
 
 export interface FormatToolCardLiveInput {
   toolName: string
+  cwd?: string
   /** 工具输入参数（标题摘要） */
   toolInput?: Record<string, unknown>
   /** 已累积的流式输出 */
@@ -429,7 +460,7 @@ export function formatToolCardLive(input: FormatToolCardLiveInput, theme: RivetT
   // （`mcp·server:tool(50 字符)`），窄终端折行会让 rowsForLine 低估 → chrome 残留
   // 重影；而耗时是「还要不要等」的判断依据，优先级高于标题全文。
   // 前缀宽度按 wide 上界实算——`●` 是 ambiguous 符号，CJK 终端按 2 列渲染。
-  const header = toolHeader(input.toolName, toolObject(input.toolName, input.toolInput), bullet, '运行中', input.elapsedMs !== undefined && input.elapsedMs >= 1000 ? input.elapsedMs : undefined, theme, input.columns)
+  const header = toolHeader(input.toolName, toolObject(input.toolName, input.toolInput, undefined, input.cwd), bullet, '运行中', input.elapsedMs !== undefined && input.elapsedMs >= 1000 ? input.elapsedMs : undefined, theme, input.columns)
 
   const lines: string[] = [header]
   // 优先用调用方预切的行（按累加器引用缓存），否则从 outputTail 现切。

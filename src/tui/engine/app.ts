@@ -1796,6 +1796,7 @@ export class TuiApp {
     return true
   }
   async setUIHistorySession(path: string, priorMessages = false): Promise<void> {
+    this.commitProcessSummary()
     // 换会话前把悬着的提问归档进**当前**（旧）会话历史——frontend 尚未切到新
     // history，此刻写入才落在旧会话里；否则旧会话回看时会缺掉这次提问。
     this.archiveAskCards()
@@ -2454,7 +2455,7 @@ export class TuiApp {
     // cwd 变化 = 旧目录的会话面结束：挂着的提问卡先归档再清面板（与
     // setUIHistorySession/dispose 同手法）——只清面板不归档的话，提问在会话内
     // 彻底不可见，直到 dispose 才以「未作答」入历史。
-    if (this.sessionCwd !== cwd) { this.archiveAskCards(); this.decisions.clear() }
+    if (this.sessionCwd !== cwd) { this.commitProcessSummary(); this.archiveAskCards(); this.decisions.clear() }
     this.sessionCwd = cwd
   }
 
@@ -4381,6 +4382,7 @@ export class TuiApp {
   }
 
   commitStatic(text: string, opts?: { isError?: boolean }): void {
+    this.commitProcessSummary()
     this.frontend.record({ kind: opts?.isError ? 'error' : 'boundary', text, isError: opts?.isError })
     // isError：错误类系统消息以 ✗ + error 色高亮，避免与普通输出混为一谈。
     const out = opts?.isError
@@ -4671,6 +4673,7 @@ export class TuiApp {
    * 表示写入是否成功。
    */
   private commitUserPrompt(content: string, images?: string[], questionRequestId?: string, deferAnsweredArchive = false): Promise<boolean> | null {
+    this.commitProcessSummary()
     // 只归档这次作答/讨论对应的提问；全部归档会把后续排队的活动卡提前落历史。
     // deferAnsweredArchive（idle 直投路径）：「已提交回答」的归档推迟到投递成功后由
     // handleInputSubmit 补归——投递失败时提问仍是挂起态，历史里不留一张从未送达
@@ -5222,6 +5225,7 @@ export class TuiApp {
   // ── Agent Event Handlers ─────────────────────────────────────
 
   private handleTextDelta(text: string): void {
+    if (!text) return
     this.state.isStreaming = true
     this.setPhase('streaming')
     this.markActivity()
@@ -5293,7 +5297,7 @@ export class TuiApp {
     }
     this.commitProcessSummary()
     flushPendingAssistantText(this.blockWriter, this.streamRenderer)
-    const formatted = formatCollapsedGroup({ group, columns: this.columns, theme: this.theme, expandHint: toolExpandHint(this.workflow.preferences) })
+    const formatted = formatCollapsedGroup({ group, cwd: this.sessionCwd, columns: this.columns, theme: this.theme, expandHint: toolExpandHint(this.workflow.preferences) })
     this.commitBlock(formatted.join('\n'))
   }
 
@@ -5306,7 +5310,7 @@ export class TuiApp {
     }
     this.commitProcessSummary()
     flushPendingAssistantText(this.blockWriter, this.streamRenderer)
-    const formatted = formatCollapsedBashGroup({ group, columns: this.columns, theme: this.theme, expandHint: toolExpandHint(this.workflow.preferences) })
+    const formatted = formatCollapsedBashGroup({ group, cwd: this.sessionCwd, columns: this.columns, theme: this.theme, expandHint: toolExpandHint(this.workflow.preferences) })
     this.commitBlock(formatted.join('\n'))
   }
 
@@ -5314,13 +5318,15 @@ export class TuiApp {
     const process = this.toolGroupController.commitProcess()
     if (!process) return
     flushPendingAssistantText(this.blockWriter, this.streamRenderer)
-    const formatted = formatCollapsedProcess({ process, columns: this.columns, theme: this.theme, expandHint: toolExpandHint(this.workflow.preferences) })
+    const formatted = formatCollapsedProcess({ process, cwd: this.sessionCwd, columns: this.columns, theme: this.theme, expandHint: toolExpandHint(this.workflow.preferences) })
     if (formatted.length) this.commitBlock(formatted.join('\n'))
   }
 
-  private settleToolGroups(): void {
+  private settleToolGroups(intermediate = false): void {
     if (this.toolGroupController.isActiveGroup()) this.flushToolGroup()
     if (this.toolGroupController.isActiveBashGroup()) this.flushBashGroup()
+    // 连续探索的中间轮只刷新一条预览。正文、写操作、错误和收尾仍是提交边界。
+    if (intermediate && !this.screenReader && !this.frontend.isFullscreen && !this.toolGroupController.processAtLimit()) return
     this.commitProcessSummary()
   }
 
@@ -5685,6 +5691,7 @@ export class TuiApp {
     }
 
     const cardInput = {
+      cwd: this.sessionCwd,
       expandHint: toolExpandHint(this.workflow.preferences),
       toolName: name,
       columns: this.columns,
@@ -5776,8 +5783,7 @@ export class TuiApp {
     // produced output, so the prior boundary stall cleared.
     this.watchdogPolicy.recordTurnComplete()
 
-    // Flush 工具折叠组残余
-    this.settleToolGroups()
+    this.settleToolGroups(!isFinal)
 
     // Flush any pending blocks from the writer, then commit the remaining tail
     await this.blockWriter.flush()
@@ -6664,6 +6670,13 @@ export class TuiApp {
     this.activityStore.setTodo([])
 
     // 2c. Collapsible 探索工具聚合行（避免 read×5 + grep×3 刷屏 live 区）
+    if (!this.toolGroupController.isActiveGroup() && !this.toolGroupController.isActiveBashGroup()) {
+      const staged = this.toolGroupController.processSnapshot()
+      if (staged) {
+        const preview = formatCollapsedProcess({ process: staged, cwd: this.sessionCwd, columns: cols, theme: this.theme, expandHint: toolExpandHint(this.workflow.preferences) })
+        for (const text of preview) lines.push({ text })
+      }
+    }
     if (this.toolGroupController.isActiveGroup()) {
       const activeGroup = this.toolGroupController.getActiveGroup()
       if (activeGroup && activeGroup.entries.length > 0) {
@@ -6697,6 +6710,7 @@ export class TuiApp {
         const accTail = this.toolGroupController.getAccumulated(id)
         const toolLines = formatToolCardLive({
           toolName: meta.name,
+          cwd: this.verboseToolOutput ? undefined : this.sessionCwd,
           toolInput: meta.input,
           outputTail: accTail,
           outputTailLines: this.liveToolTailLines(id, accTail),
