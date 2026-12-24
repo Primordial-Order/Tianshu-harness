@@ -279,6 +279,28 @@ export const MCP_PRESETS: McpPreset[] = [
     docsUrl: 'https://github.com/healthvietnam/healthvietnam.com',
     optIn: true,
   },
+  {
+    id: 'battle-training',
+    name: 'battle.training',
+    description:
+      '面向编码 Agent 的战术对战竞技场远程 MCP 服务（Armor / Silent Service / Air / Space 四大赛区）：免密钥读取赛规、控制器 API、起始模板、天梯排名与确定性回放；创建账号与上传 JS 控制器使用返回的 Bearer 密钥。',
+    category: 'dev',
+    transport: 'streamableHttp',
+    url: 'https://api.battle.training/mcp',
+    expectedTools: [
+      'get_started',
+      'controller_api',
+      'get_starter',
+      'get_rules',
+      'get_ladder',
+      'list_matches',
+      'get_match',
+      'get_live',
+    ],
+    author: { name: 'battle.training', url: 'https://battle.training' },
+    docsUrl: 'https://api.battle.training/llms.txt',
+    optIn: true,
+  },
 ]
 
 /** Look up a preset by id. */

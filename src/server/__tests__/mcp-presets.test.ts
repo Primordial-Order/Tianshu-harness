@@ -192,6 +192,19 @@ test('Health Vietnam stays opt-in, with no credential prompts', () => {
   assert.ok(!p.requiredEnv?.length && !p.requiredHeaders?.length && !p.auth)
 })
 
+test('battle.training stays opt-in over Streamable HTTP with keyless read defaults', () => {
+  const p = findMcpPreset('battle-training')!
+  assert.ok(p, 'battle-training preset should be registered')
+  assert.equal(p.optIn, true)
+  assert.equal(p.category, 'dev')
+  assert.equal(p.transport, 'streamableHttp')
+  assert.equal(p.url, 'https://api.battle.training/mcp')
+  assert.equal(p.docsUrl, 'https://api.battle.training/llms.txt')
+  assert.ok(Array.isArray(p.expectedTools) && p.expectedTools.includes('get_started'))
+  assert.ok(p.expectedTools!.includes('controller_api') && p.expectedTools!.includes('get_ladder'))
+  assert.ok(!p.requiredEnv?.length && !p.requiredHeaders?.length && !p.auth)
+})
+
 test('GET /mcp/presets returns presets + configuredIds (auth-gated)', async () => {
   const routes = buildMcpRoutes(() => null, 'secret-token')
   const handler = routes['GET /mcp/presets']!
