@@ -2685,6 +2685,8 @@ describe('executeToolUse', () => {
     ['curl --output "out/result.txt" https://example.invalid', false],
     ['mkdir out && curl -sLO https://example.invalid/result.txt', false],
     ['curl --data-binary @sample.txt https://example.invalid', false],
+    ['curl -s -d "$(printf demo)"', false],
+    ['curl --data `printf demo`', true],
     ['curl -F document=@sample.txt https://example.invalid', true],
     ['wget --post-file=sample.txt https://example.invalid', true],
   ] as const) {
@@ -2771,7 +2773,10 @@ describe('executeToolUse', () => {
     _setSandboxBackendForTest('none')
     t.after(() => _resetSandboxBackendCache())
     for (const [headless, allowed] of [[false, false], [true, false], [false, true], [true, true]] as const) {
-      for (const option of ['--data-binary @sample.txt', '-d @sample.txt', '-F f=@sample.txt', '-T sample.txt', '-K sample.conf', '--config sample.conf']) {
+      for (const option of [
+        '--data-binary @sample.txt', '-d @sample.txt', '-F f=@sample.txt', '-T sample.txt',
+        '-K sample.conf', '--config sample.conf', '-d "$(printf demo)"', '-d `printf demo`',
+      ]) {
         const deps = makeDeps()
         deps.config.approvalMode = 'auto-safe'
         deps.config.headless = headless

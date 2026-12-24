@@ -447,7 +447,7 @@ async function executeBashOnce(params: ToolCallParams): Promise<BashExecResult> 
   if (params.approvalMode !== 'dangerously-skip-permissions' && !params.approvalGrantedAt
     && (requiresUnconditionalApproval('bash', params.input)
       || (rewritten !== rawCommand && requiresUnconditionalApproval('bash', { command: rewritten })))) {
-    return { content: 'A possible local file upload requires explicit user approval.', isError: true, command: rawCommand }
+    return { content: 'A possible upload of local data requires explicit user approval.', isError: true, command: rawCommand }
   }
   const mirrorConfig = loadConfig({ cwd: params.cwd }).mirrors
   const rewrittenWithMirrors = rewritten // issue #524: no blind URL text rewrite — git mirrors now flow through insteadOf env (buildGitMirrorEnv), so echo/remote-add/push keep original URLs

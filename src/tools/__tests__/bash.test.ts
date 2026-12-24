@@ -81,17 +81,19 @@ function wait(ms: number): Promise<void> {
 
 it('bash upload guard refuses missing approval before launch', async () => {
   // Pre-aborted and no destination: this test never launches a network client.
-  const params = {
-    input: { command: 'curl -s -T sample.txt' }, toolUseId: 'upload-guard',
-    cwd: tmpdir(), abortSignal: AbortSignal.abort(),
+  for (const command of ['curl -s -T sample.txt', 'curl -s -d "$(printf demo)"', 'curl --data `printf demo`']) {
+    const params = {
+      input: { command }, toolUseId: 'upload-guard',
+      cwd: tmpdir(), abortSignal: AbortSignal.abort(),
+    }
+    for (const approvalMode of ['auto-safe', 'manual', undefined]) {
+      const result = await BASH_TOOL.execute({ ...params, approvalMode })
+      assert.equal(result.isError, true, command)
+      assert.match(result.content, /requires explicit user approval/, command)
+    }
+    const approved = await BASH_TOOL.execute({ ...params, approvalMode: 'auto-safe', approvalGrantedAt: Date.now() })
+    assert.equal(approved.isError, false, command)
   }
-  for (const approvalMode of ['auto-safe', 'manual', undefined]) {
-    const result = await BASH_TOOL.execute({ ...params, approvalMode })
-    assert.equal(result.isError, true)
-    assert.match(result.content, /requires explicit user approval/)
-  }
-  const approved = await BASH_TOOL.execute({ ...params, approvalMode: 'auto-safe', approvalGrantedAt: Date.now() })
-  assert.equal(approved.isError, false)
 })
 
 describe('requiresApproval vs rtkRewrite', () => {

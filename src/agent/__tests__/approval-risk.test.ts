@@ -398,6 +398,7 @@ describe('bash file transfer approval', () => {
     'curl --upload-file=sample.txt https://example.invalid',
     'curl -sK sample.conf https://example.invalid',
     'curl --config=sample.conf https://example.invalid',
+      "curl --data '$(literal)' --upload-file=sample.txt",
     'wget --post-file=sample.txt https://example.invalid',
     'wget --body-file sample.txt https://example.invalid',
   ]) {
@@ -411,6 +412,32 @@ describe('bash file transfer approval', () => {
     })
   }
 
+  it('requires explicit approval for network requests with command substitution', () => {
+    // Classification only. The substitutions produce fixed text and are never run.
+    for (const command of [
+      'curl -s -d "$(printf demo)"',
+      'curl --data `printf demo`',
+      'env /usr/bin/curl -H "X-Demo: $(printf demo)"',
+      'wget --post-data="$(printf demo)"',
+      'scp "$(printf demo)" destination',
+      'value=$(printf demo)\ncurl --data "$value"',
+      'curl -d "$\\\n(printf demo)"',
+      'Invoke-WebRequest -Body "$(printf demo)"',
+      'client https://example.invalid/$(printf demo)',
+    ]) {
+      assert.equal(requiresUnconditionalApproval('bash', { command }), true, command)
+      assert.equal(matchesDangerousBash(command), true, command)
+      assert.equal(isSafeWriteOnly(command), false, command)
+      assert.equal(assessToolRisk('bash', { command }).level, 'high', command)
+    }
+  })
+
+  it('retains the separate write check when request input is dynamic', () => {
+    const command = 'curl -o result.txt -d "$(printf demo)"'
+    assert.equal(requiresBashWriteApproval('bash', { command }), true)
+    assert.equal(requiresUnconditionalApproval('bash', { command }), true)
+  })
+
   it('keeps stdout-only reads, literal data and archive listings out of file transfer approval', () => {
     for (const command of [
       'curl -fsSL https://example.invalid/index',
@@ -419,6 +446,9 @@ describe('bash file transfer approval', () => {
       'curl -s https://example.invalid/@scope/pkg',
       'curl https://example.invalid | grep -o pattern',
       'curl --data hello https://example.invalid',
+      "curl --data '$(literal)' https://example.invalid",
+      "rg 'curl `example`' README.md",
+      'printf "%s" "$(printf demo)"',
       'rg wget README.md',
       'tar -tf bundle.tar',
       'unzip -l bundle.zip',

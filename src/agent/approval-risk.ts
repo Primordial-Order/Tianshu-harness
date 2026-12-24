@@ -299,6 +299,7 @@ export function testBoth(pattern: RegExp, command: string): boolean {
 }
 
 const NETWORK_CLIENT = /(?:^|[\\/])(curl|wget)(?:\.exe)?$/i
+const OTHER_NETWORK_HINT = /\b(?:ssh|scp|sftp|rsync|iwr|irm|invoke-webrequest|invoke-restmethod)\b|\b(?:https?|ftps?):\/\//i
 const CURL_SHORT_WITH_VALUE = new Set('AbcCdDeEFHhKmoPQrTtuUwWxXyYz')
 const CURL_OUTPUT = /^--(?:output|output-dir|remote-name|remote-name-all|remote-header-name)(?:=|$)/
 interface NetworkFileEffects { write: boolean; upload: boolean }
@@ -321,11 +322,18 @@ function checkCurlArgument(arg: string, effects: NetworkFileEffects): void {
 function networkFileEffects(command: string): NetworkFileEffects {
   const effects = { write: false, upload: false }
   const joined = command.replace(/\\\r?\n/g, '')
-  if (!testBoth(/\b(?:curl|wget)\b/i, joined)) return effects
-  const parts = /['"\\]/.test(joined) ? [joined] : joined.split(/[;&|\n]+/)
+  const substitution = /\$\(|`/.test(joined)
+  const network = testBoth(/\b(?:curl|wget)\b/i, joined)
+    || (substitution && testBoth(OTHER_NETWORK_HINT, joined))
+  if (!network) return effects
+  // 展开结果可跨语句传给网络客户端，必须在拆分命令之前检查整段。
+  const parts = substitution || /['"\\]/.test(joined) ? [joined] : joined.split(/[;&|\n]+/)
   for (const part of parts) {
     const literal = verificationArgv(part)
     if (literal && /^(?:rg|grep|cat|echo|printf)$/.test(literal[0] ?? '')) continue
+    // 仅直接调用且能静态解析的客户端可把单引号内的替换符当作普通数据。
+    // 包装命令可能再次解释参数，无法确认时要求审批，仍保留下方的写入判定。
+    if (substitution && (!literal || !NETWORK_CLIENT.test(literal[0] ?? ''))) effects.upload = true
     const words = literal ?? normalizeBashCommand(part).split(/[\s;&|()\x60]+/)
     let curl = false
     let wget = false
@@ -655,7 +663,7 @@ export function assessToolRisk(
     }
     const transfer = networkFileEffects(cmd)
     if (transfer.upload) {
-      reasons.push('network command may upload a local file')
+      reasons.push('network command may upload local data')
       level = 'high'
     }
     if (cmd.includes('curl') && cmd.includes('|')) {
