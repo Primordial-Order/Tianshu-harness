@@ -408,6 +408,4 @@ node dist/cli/entry.js
 
 [天枢 CVM 技术研究系列](docs/reference/cvm/README.md)署名为天枢 Tianshu Harness，© 2026 Tianshu Contributors。系列导读、三篇文章的正文与原创图表、英文版和实验说明采用 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans)。标有 `Apache-2.0` 的实验代码沿用代码许可。
 
-### 致谢
 
-桌面端「自定义壁纸与分区玻璃」的设计参考了 [dsh-wallpaper-engine](https://github.com/elysia395/dsh-wallpaper-engine)（MIT），功能为天枢独立实现，未引入上游代码，详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。感谢 [@elysia395](https://github.com/elysia395)、[@YV3507](https://github.com/YV3507)、[@yuxilao](https://github.com/yuxilao)、[@oneincase](https://github.com/oneincase) 作为壁纸引擎渲染的技术顾问提供的指导。
