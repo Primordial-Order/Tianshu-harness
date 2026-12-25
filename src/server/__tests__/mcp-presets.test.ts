@@ -192,6 +192,14 @@ test('Health Vietnam stays opt-in, with no credential prompts', () => {
   assert.ok(!p.requiredEnv?.length && !p.requiredHeaders?.length && !p.auth)
 })
 
+test('Mint Free 3D Models stays opt-in, with no credential prompts', () => {
+  const p = findMcpPreset('mint-free-3d-models')!
+  assert.equal(p.optIn, true)
+  assert.equal(p.transport, 'streamableHttp')
+  assert.equal(p.url, 'https://mcp.mint.gg/mcp/library')
+  assert.ok(!p.requiredEnv?.length && !p.requiredHeaders?.length && !p.auth)
+})
+
 test('GET /mcp/presets returns presets + configuredIds (auth-gated)', async () => {
   const routes = buildMcpRoutes(() => null, 'secret-token')
   const handler = routes['GET /mcp/presets']!
