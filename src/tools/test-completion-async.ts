@@ -9,12 +9,12 @@ export interface AsyncCompletionCapture extends Omit<CompletionCapture, 'read'> 
 /** Legacy synchronous adapters run only in the disposable evidence process. */
 export async function prepareCompletionCaptureAsync(command: string, cwd: string,
   shell: Parameters<typeof prepareCompletionCapture>[2] = 'bash', root?: string,
-  deadline = Date.now() + 10_000, signal?: AbortSignal): Promise<AsyncCompletionCapture | undefined> {
+  deadline = Date.now() + 10_000, signal?: AbortSignal, pytestTargets?: string[]): Promise<AsyncCompletionCapture | undefined> {
   signal?.throwIfAborted()
   let worker: ReturnType<typeof evidenceProcess> | undefined
   try {
     worker = evidenceProcess(deadline, signal)
-    const prepared = await worker.call('prepare', [command, cwd, shell, root, deadline])
+    const prepared = await worker.call('prepare', [command, cwd, shell, root, deadline, pytestTargets])
     if (!prepared) { worker.dispose(); return undefined }
     const process = worker
     return { ...prepared, dispose: process.dispose, read: async exit => {

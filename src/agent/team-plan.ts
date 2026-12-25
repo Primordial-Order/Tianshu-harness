@@ -200,7 +200,7 @@ function extractVerification(lines: string[]): string[] {
  * 无法解析的形态原样返回字符串（保持旧行为，不误吞）。
  */
 function parseDependencyRef(raw: string): string | DependencyEdge {
-  const m = raw.match(/^([A-Za-z0-9_-]+)\(onFailure:(skip|alternate)(?::([A-Za-z0-9_-]+))?\)$/)
+  const m = raw.match(/^([\w -]+)\(onFailure:(skip|alternate)(?::([\w -]+))?\)$/)
   if (!m) return raw
   const id = m[1]!
   const onFailure = m[2] as 'skip' | 'alternate'
@@ -218,13 +218,15 @@ const NO_DEP_RE = /^(?:none|nil|null|无|无依赖|暂无|不需要|-|—)$/i
 function extractDependencies(lines: string[]): Array<string | DependencyEdge> {
   const deps: Array<string | DependencyEdge> = []
   for (const line of lines) {
-    const m = line.match(/(?:depends?\s*(?:on)?|依赖|前置)\s*[:：]?\s*(.+)/i)
+    const m = stripLineNoise(line).match(/^(?:depends?(?:\s*on)?|依赖|前置)(?:\s*[:：]\s*|\s+)(.+)$/i)
     if (m) {
-      const refs = m[1]!.split(/[,，、;；\s]+/).filter(r => {
-        const trimmed = r.trim()
-        return trimmed && !NO_DEP_RE.test(trimmed)
-      })
-      deps.push(...refs.map(parseDependencyRef))
+      // Match the same multi-word IDs as TASK_HEADING_RE, also inside onFailure.
+      // Retain unknown names as single references for dependency diagnostics.
+      const refs = m[1]!.match(/(?:(?:Task|Step)\s+\d+[a-z]?(?=\(|[,，、;；\s]|$)|[^,，、;；\s(]+)(?:\(onFailure:[^()]*\))?|[^,，、;；\s]+/gi) ?? []
+      for (const ref of refs) {
+        const id = normalizeTaskId(ref)
+        if (!NO_DEP_RE.test(id)) deps.push(parseDependencyRef(id))
+      }
     }
   }
   return unique(deps)

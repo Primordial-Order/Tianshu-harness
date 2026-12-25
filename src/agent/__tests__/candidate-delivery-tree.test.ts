@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -14,6 +14,27 @@ function git(cwd: string, ...args: string[]): string {
   assert.equal(result.status, 0, result.stderr)
   return result.stdout.trim()
 }
+
+test('#580 candidate mirrors index-only deletion and becomes stale when tracking resumes', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'candidate-untrack-'))
+  try {
+    git(cwd, 'init', '-q')
+    git(cwd, 'config', 'user.email', 'test@example.com')
+    git(cwd, 'config', 'user.name', 'Test')
+    writeFileSync(join(cwd, 'notes.txt'), 'local only')
+    git(cwd, 'add', '--', 'notes.txt')
+    git(cwd, 'commit', '-qm', 'fixture')
+    git(cwd, 'rm', '--cached', '--', 'notes.txt')
+    const tree = await openCandidateDeliveryTree(cwd, ['notes.txt'])
+    try {
+      assert.ok(existsSync(join(cwd, 'notes.txt')))
+      assert.equal(existsSync(join(tree.path, 'notes.txt')), false)
+      assert.ok(tree.isCurrent())
+      git(cwd, 'add', '--', 'notes.txt')
+      assert.equal(tree.isCurrent(), false)
+    } finally { tree.destroy() }
+  } finally { rmSync(cwd, { recursive: true, force: true }) }
+})
 
 test('candidate impact reads HEAD imports while the live importer is peer-dirty', async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'candidate-impact-'))

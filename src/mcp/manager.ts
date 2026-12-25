@@ -457,7 +457,7 @@ export class McpManager {
           return []
         }
         const inventoryNotice = inventory.changed
-          ? formatInventoryNotice(inventory.changed.diff, inventory.changed.changedAt)
+          ? formatInventoryNotice(inventory.changed.diff)
           : undefined
 
         const rivetTools = mcpTools.map(mcpDef => {

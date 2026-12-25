@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { gitCommand } from '../tools/git-command.js'
-import { candidateSnapshotRef } from './candidate-snapshot-ref.js'
+import { candidateSnapshotRef, candidateTreeState } from './candidate-snapshot-ref.js'
 import { createVerificationSnapshot, type VerificationSnapshot } from './verification-snapshot.js'
 
 export interface CandidateDeliveryTree {
@@ -18,7 +18,8 @@ export async function openCandidateDeliveryTree(cwd: string, files: readonly str
   const selected = [...new Set(files)].sort()
   if (!selected.length || selected.some(file => typeof file !== 'string' || !file.trim())) throw new Error('deliveryFiles 必须是非空文件路径列表')
   signal?.throwIfAborted()
-  const before = candidateSnapshotRef(cwd, selected)
+  const state = candidateTreeState(cwd, selected)
+  const before = state?.ref
   const headResult = await gitCommand(cwd, ['rev-parse', 'HEAD'], { signal, timeoutMs: 10_000 })
   const head = headResult.status === 0 ? headResult.stdout.trim() : ''
   if (!before || !/^[a-f0-9]{40,64}$/i.test(head) || !before.startsWith(`${head.slice(0, 12)}+`)) {
@@ -26,7 +27,7 @@ export async function openCandidateDeliveryTree(cwd: string, files: readonly str
   }
   let snapshot: VerificationSnapshot | undefined
   try {
-    snapshot = await createVerificationSnapshot({ baseCwd: cwd, sessionId: `candidate-${randomUUID()}`, baselineHead: head, ownedFiles: selected })
+    snapshot = await createVerificationSnapshot({ baseCwd: cwd, sessionId: `candidate-${randomUUID()}`, baselineHead: head, ownedFiles: selected, stagedDeletions: state.deleted })
     signal?.throwIfAborted()
     if (candidateSnapshotRef(cwd, selected) !== before || candidateSnapshotRef(snapshot.path, selected) !== before) {
       throw new Error('构建快照时候选文件或 HEAD 发生变化')

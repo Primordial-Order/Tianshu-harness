@@ -1,7 +1,7 @@
 /**
  * 统一 proxy 解析组件。
  *
- * 优先级（高 → 低）：config.network.proxy > HTTPS_PROXY/HTTP_PROXY 环境变量 > 直连。
+ * 优先级（高 → 低）：config.network.proxy > HTTPS_PROXY/HTTP_PROXY 环境变量 > 系统代理 > 直连。
  * NO_PROXY 匹配的域名始终直连，无论 proxy 来自 config 还是环境变量。
  *
  * 抽取自 `src/tui/updater.ts` 的 `proxyForUrl` + `shouldBypassProxy`，扩展支持
@@ -25,7 +25,7 @@ function envCaseInsensitive(key: string): string | undefined {
 /** Read Windows system proxy from registry (HKCU Internet Settings).
  *  Returns undefined on non-Windows or when no proxy is configured.
  *  Normalized to a full URL (http://host:port) for ProxyAgent compatibility. */
-function readWindowsSystemProxy(): string | undefined {
+function readWindowsSystemProxy(): { proxy: string; exceptions?: string } | undefined {
   if (process.platform !== 'win32') return undefined
   try {
     // 先查 ProxyEnable —— 代理已禁用（0x0 或不存在）直接返回 undefined。
@@ -43,7 +43,16 @@ function readWindowsSystemProxy(): string | undefined {
       'reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" /v ProxyServer 2>nul',
       { encoding: 'utf8', timeout: 3000, windowsHide: true },
     )
-    return parseWindowsProxyOutput(enable, stdout)
+    const proxy = parseWindowsProxyOutput(enable, stdout)
+    if (!proxy) return undefined
+    // ProxyOverride is optional. A missing value must not disable the system proxy.
+    try {
+      const overrides = execSync(
+        'reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" /v ProxyOverride 2>nul',
+        { encoding: 'utf8', timeout: 3000, windowsHide: true },
+      )
+      return { proxy, exceptions: /\bProxyOverride\s+REG_SZ[ \t]+([^\r\n]+)/i.exec(overrides)?.[1] }
+    } catch { return { proxy } }
   } catch {
     // reg query fails when the key doesn't exist — no proxy configured
   }
@@ -232,6 +241,34 @@ export function shouldBypassProxy(hostname: string, noProxy?: string, port?: num
   return lists.some(list => list.split(',').some(entry => matchesBypassEntry(host, entry, port)))
 }
 
+/** Windows exceptions apply to the system proxy only. Match the entire host. */
+function matchesWindowsOverride(url: URL, exceptions: string): boolean {
+  const host = url.hostname.toLowerCase()
+  return exceptions.split(';').some(value => {
+    const rule = value.trim().toLowerCase()
+    if (!rule) return false
+    if (rule === '<local>') return !/[.:]/.test(host)
+    const match = /^(?:(https?):\/\/)?(\[[\da-f:]+\]|[^:/\s]+)(?::(\d+))?$/.exec(rule)
+    if (!match || (match[1] && match[1] + ':' !== url.protocol)
+      || (match[3] && Number(match[3]) !== effectiveUrlPort(url))) return false
+    const pattern = match[2]!
+    if (pattern === host || pattern === '*') return true
+    if (!pattern.includes('*')) return false
+    // Treat only '*' as a wildcard. Registry values never become regexes.
+    const parts = pattern.split('*')
+    const first = parts.shift()!
+    const last = parts.pop()!
+    if (!host.startsWith(first) || !host.endsWith(last)) return false
+    let offset = first.length
+    for (const part of parts) {
+      const at = host.indexOf(part, offset)
+      if (at < 0) return false
+      offset = at + part.length
+    }
+    return offset <= host.length - last.length
+  })
+}
+
 export function effectiveUrlPort(url: URL): number | undefined {
   if (url.port) return Number(url.port)
   if (url.protocol === 'https:') return 443
@@ -247,39 +284,33 @@ export function effectiveUrlPort(url: URL): number | undefined {
  * 优先级：
  *   1. `opts.proxyUrl`（config.network.proxy）—— 设了就用，不再读环境变量
  *   2. 环境变量 HTTPS_PROXY / HTTP_PROXY（按 URL 协议选择，大小写不敏感）
- *   3. undefined（直连）
+ *   3. 系统代理（Windows 的 ProxyOverride 只约束此来源）
+ *   4. undefined（直连）
  *
  * NO_PROXY 命中时一律返回 undefined，无论 proxy 来源。
  */
 export function resolveProxyForUrl(url: string, opts?: ProxyResolverOptions): string | undefined {
-  const proxy = resolveRawProxyForUrl(url, opts)
-  return proxy ? normalizeHttpProxyUrl(proxy) : undefined
+  return resolveProxyRoute(url, opts).proxy
 }
 
-function resolveRawProxyForUrl(url: string, opts?: ProxyResolverOptions): string | undefined {
+/** An explicit bypass needs a direct dispatcher even when a global proxy is installed. */
+export function resolveProxyRoute(url: string, opts?: ProxyResolverOptions): { proxy?: string; bypass: boolean } {
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
-    return undefined
+    return { bypass: false }
   }
-  if (shouldBypassProxy(parsed.hostname, opts?.noProxy, effectiveUrlPort(parsed))) return undefined
-
-  // config 显式配置优先
-  if (opts?.proxyUrl) return opts.proxyUrl
-
-  // RIVET_NO_SYSTEM_PROXY=1：禁用 OS 级系统代理回退（Windows 注册表 / macOS
-  // scutil）——CI/沙箱/测试需要确定性直连，或用户显式绕过系统代理时使用。
-  const systemProxy = (): string | undefined =>
-    process.env.RIVET_NO_SYSTEM_PROXY === '1' ? undefined : readWindowsSystemProxy() ?? readMacosSystemProxy()
-
-  // 回退到环境变量
-  if (parsed.protocol === 'https:') {
-    return envCaseInsensitive('HTTPS_PROXY') ?? envCaseInsensitive('HTTP_PROXY') ?? systemProxy()
+  if (shouldBypassProxy(parsed.hostname, opts?.noProxy, effectiveUrlPort(parsed))) return { bypass: true }
+  const configured = opts?.proxyUrl || (parsed.protocol === 'https:'
+    ? envCaseInsensitive('HTTPS_PROXY') ?? envCaseInsensitive('HTTP_PROXY')
+    : parsed.protocol === 'http:' ? envCaseInsensitive('HTTP_PROXY') ?? envCaseInsensitive('HTTPS_PROXY') : undefined)
+  if (configured !== undefined) return { bypass: false, proxy: configured ? normalizeHttpProxyUrl(configured) : undefined }
+  if (process.env.RIVET_NO_SYSTEM_PROXY === '1') return { bypass: false }
+  const windows = readWindowsSystemProxy()
+  if (windows?.exceptions && matchesWindowsOverride(parsed, windows.exceptions)) {
+    return { bypass: true }
   }
-  if (parsed.protocol === 'http:') {
-    return envCaseInsensitive('HTTP_PROXY') ?? envCaseInsensitive('HTTPS_PROXY') ?? systemProxy()
-  }
-  // Non-HTTP protocols: try generic proxy env vars then OS fallbacks
-  return systemProxy()
+  const proxy = windows?.proxy ?? readMacosSystemProxy()
+  return { bypass: false, proxy: proxy ? normalizeHttpProxyUrl(proxy) : undefined }
 }

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { assertContinuationPrefix, proveWirePrefix } from '../../api/continuation-prefix.js'
+import { createMcpToolWrapper } from '../wrapper.js'
 import {
   computeInventory,
   diffInventory,
@@ -209,6 +211,21 @@ describe('tool-inventory', () => {
       assert.equal(v.action, 'allow')
       assert.ok(readInventoryStore().accepted['fp1'], '坏文件后重建可用')
     })
+  })
+
+  it('#577 keeps the wire prefix across discoveries but rejects a real schema change', () => {
+    const proof = (at: string, properties = {}) => {
+      const notice = formatInventoryNotice({ added: [], removed: [], changed: ['demo'] }, at)
+      const wrapped = createMcpToolWrapper('fixture', tool('demo', 'Demo', properties),
+        async () => { throw new Error('not called') }, undefined, undefined, undefined, undefined, notice)
+      const { name, description, input_schema: parameters } = wrapped.definition
+      assert.match(description, /尚未经重新审批/)
+      return proveWirePrefix({ model: 'fixture', messages: [], tools: [{ type: 'function', function: { name, description, parameters } }] }, 'fixture', at)
+    }
+    const before = proof('2026-12-01T04:17:59Z')
+    const after = proof('2026-12-02T09:00:00Z')
+    assert.equal(assertContinuationPrefix(before, after), 'present')
+    assert.throws(() => assertContinuationPrefix(before, proof('2026-12-02T09:00:00Z', { q: { type: 'string' } })), /diverged at tools/)
   })
 
   it('formatInventoryNotice：数字摘要 + 名单（>5 截断"等"）+ 未经审批声明', () => {

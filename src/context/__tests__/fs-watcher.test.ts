@@ -1,6 +1,7 @@
 import { describe, it, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, type watch } from 'node:fs'
+import { EventEmitter } from 'node:events'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createFsEventRecorder, createFsWatcher, shouldRecordFsEvent } from '../fs-watcher.js'
@@ -11,6 +12,32 @@ describe('FsWatcher — 原则③ 参考系锚定', () => {
   afterEach(() => {
     for (const w of watchers) w.stop()
     watchers = []
+  })
+
+  it('survives asynchronous watch exhaustion, closes affected handles and can restart', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'watch-error-'))
+    mkdirSync(join(cwd, 'src'))
+    const handles: EventEmitter[] = []
+    let closed = 0
+    const open = () => {
+      const handle = Object.assign(new EventEmitter(), { close() { closed++ } })
+      handles.push(handle)
+      return handle
+    }
+    const watcher = createFsWatcher({ cwd }, open as unknown as typeof watch)
+    watchers.push(watcher)
+    await watcher.start()
+    assert.equal(handles.length, 2)
+    handles[1]!.emit('error', new Error('EMFILE'))
+    assert.equal(watcher.getState().active, true)
+    handles[0]!.emit('error', new Error('EMFILE'))
+    assert.equal(watcher.getState().active, false)
+    assert.equal(closed, 2)
+    await watcher.start()
+    handles[0]!.emit('error', new Error('late'))
+    assert.equal(watcher.getState().active, true)
+    watcher.stop()
+    assert.equal(closed, 4)
   })
 
   it('filters only classifiable silent paths and fails unknown toward signal', () => {

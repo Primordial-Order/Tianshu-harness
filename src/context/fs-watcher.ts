@@ -84,7 +84,7 @@ export function createFsEventRecorder(options: FsEventRecorderOptions = {}) {
  *   const { eventRate } = watcher.getState()  // 0.0–1.0 normalized
  *   watcher.stop()
  */
-export function createFsWatcher(config: FsWatcherConfig) {
+export function createFsWatcher(config: FsWatcherConfig, openWatch: typeof watch = watch) {
   const recorder = createFsEventRecorder({
     windowMs: config.windowMs,
     debounceMs: config.debounceMs,
@@ -106,16 +106,23 @@ export function createFsWatcher(config: FsWatcherConfig) {
     if (fsWatcher) return
     try {
       // Only watch top-level entries — recursive: false
-      fsWatcher = watch(config.cwd, { recursive: false }, (_eventType, filename) => {
+      const root = fsWatcher = openWatch(config.cwd, { recursive: false }, (_eventType, filename) => {
         recorder.recordEvent(typeof filename === 'string' ? filename : undefined)
       })
+      // On some systems watch() returns a handle before reporting EMFILE asynchronously.
+      root.on('error', () => { if (fsWatcher === root) stop() })
       // Also watch immediate subdirectories (src/, docs/, etc.) for deeper coverage
       try {
         const entries = await readdir(config.cwd, { withFileTypes: true })
+        if (fsWatcher !== root) return
         for (const entry of entries) {
           if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') {
-            const sub = watch(join(config.cwd, entry.name), { recursive: false }, (_eventType, filename) => {
+            const sub = openWatch(join(config.cwd, entry.name), { recursive: false }, (_eventType, filename) => {
               recorder.recordEvent(typeof filename === 'string' ? join(entry.name, filename) : undefined)
+            })
+            sub.on('error', () => {
+              const index = subWatchers.indexOf(sub)
+              if (index >= 0) { subWatchers.splice(index, 1); sub.close() }
             })
             subWatchers.push(sub)
           }

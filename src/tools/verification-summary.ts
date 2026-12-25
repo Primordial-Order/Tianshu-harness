@@ -12,7 +12,7 @@ export function summarizeVerification(events: VerificationMetadata[], requestedB
   const totals = Object.keys(byPhase).length === 1 ? Object.values(byPhase)[0] : undefined
   const complete = completedBatches === requestedBatches && !blockedBatches && unique.length > 0
     && unique.every(v => v.executionState === 'exited' && v.coverageStatus === 'complete')
-  const outcome = unique.some(v => v.outcome === 'failed') ? 'failed' : complete && reliable && Object.values(byPhase).every(count => count.passed > 0) && unique.every(v => v.outcome === 'passed') ? 'passed' : 'unknown'
+  const outcome: 'passed' | 'failed' | 'unknown' = unique.some(v => v.outcome === 'failed') ? 'failed' : complete && reliable && Object.values(byPhase).every(count => count.passed > 0) && unique.every(v => v.outcome === 'passed') ? 'passed' : 'unknown'
   return { executionIds: unique.map(v => v.executionId!), requestedBatches, completedBatches, countsReliable: reliable, totals, byPhase,
     coverageStatus: complete ? 'complete' as const : 'partial' as const, outcome }
 }

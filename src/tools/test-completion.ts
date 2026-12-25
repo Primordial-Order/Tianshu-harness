@@ -3,6 +3,7 @@ import { parseTestSelection } from './test-selection.js'
 import { validScopeCoverage } from './test-scope-validation.js'
 import { workspaceIdentity } from './test-completion-identity.js'
 import { prepareFrameworkCompletion } from './test-framework-completion.js'
+import { preparePytestCompletion } from './pytest-completion.js'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { realpathSync, mkdtempSync, readFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs'
@@ -85,7 +86,8 @@ export interface CompletionCapture {
   dispose(): void
 }
 
-export function prepareCompletionCapture(command: string, cwd: string, shellKind: 'bash' | 'sh' | 'powershell' | 'cmd' = 'bash', repositoryRoot?: string, deadline?: number): CompletionCapture | undefined {
+export function prepareCompletionCapture(command: string, cwd: string, shellKind: 'bash' | 'sh' | 'powershell' | 'cmd' = 'bash', repositoryRoot?: string, deadline?: number, pytestTargets?: string[]): CompletionCapture | undefined {
+  if (pytestTargets) return preparePytestCompletion(command, cwd, repositoryRoot, pytestTargets)
   const unwrapped = unwrapVerification(command, cwd, shellKind === 'bash' || shellKind === 'sh')
   if (!unwrapped) return undefined
   cwd = unwrapped.cwd
@@ -174,7 +176,7 @@ export function prepareCompletionCapture(command: string, cwd: string, shellKind
 export function readCompletionCoverage(value: unknown): TestCompletionCoverage | undefined {
   if (!value || typeof value !== 'object') return undefined
   const c = value as TestCompletionCoverage
-  if (![1, 2, 3].includes(c.version) || !['node-test', 'vitest', 'jest'].includes(c.runner) || c.version === 1 && c.runner !== 'node-test' || typeof c.runId !== 'string' || !c.runId || typeof c.cwd !== 'string' || typeof c.repositoryRoot !== 'string'
+  if (![1, 2, 3].includes(c.version) || !['node-test', 'vitest', 'jest', 'pytest'].includes(c.runner) || c.version === 1 && c.runner !== 'node-test' || typeof c.runId !== 'string' || !c.runId || typeof c.cwd !== 'string' || typeof c.repositoryRoot !== 'string'
     || typeof c.complete !== 'boolean' || typeof c.filtered !== 'boolean' || !Array.isArray(c.files)) return undefined
   if (!c.files.every(f => f && typeof f.path === 'string' && !!f.path && !/[\x00]|^[A-Za-z]:/.test(f.path) && !f.path.startsWith('/') && !f.path.split(/[\\/]/).includes('..')
     && (f.project === undefined || typeof f.project === 'string' && f.project.length <= 1024 && !/[\x00\r\n]/.test(f.project))

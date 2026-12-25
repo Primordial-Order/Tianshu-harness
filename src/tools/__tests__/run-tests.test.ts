@@ -432,7 +432,7 @@ console.log("2 passed in 0.01s")
     }
   })
 
-  it('says deliveryFiles is JS/TS-only instead of blaming the path', async () => {
+  it('requires an isolated Python candidate and never silently runs the workspace', async () => {
     const dir = setupUnmarkedPythonProject()
     try {
       const result = await RUN_TESTS_TOOL.execute(makeParams({
@@ -441,7 +441,8 @@ console.log("2 passed in 0.01s")
       }, dir))
 
       assert.equal(result.isError, true)
-      assert.match(result.content, /仅支持 JS\/TS/)
+      assert.match(result.content, /候选快照不可用/)
+      assert.equal(result.verification?.status, 'blocked')
       assert.doesNotMatch(result.content, /目标必须是当前仓库内存在的测试文件/)
     } finally {
       await rm(dir, { recursive: true, force: true, maxRetries: 15, retryDelay: 50 })

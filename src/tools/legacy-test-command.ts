@@ -27,7 +27,7 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-async function hasPythonProjectMarker(cwd: string): Promise<boolean> {
+export async function hasPythonProjectMarker(cwd: string): Promise<boolean> {
   const markers = ['pyproject.toml', 'pytest.ini', 'tox.ini', 'setup.cfg']
   const markerChecks = await Promise.all(markers.map(marker => pathExists(join(cwd, marker))))
   if (markerChecks.some(Boolean)) return true

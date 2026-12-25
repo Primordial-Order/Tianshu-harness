@@ -1,12 +1,12 @@
-import { spawnGit } from './spawn-git.js'
+import { spawnGit, type TemporaryGitIndex } from './spawn-git.js'
 import { killProcessTreeAsync } from './process-kill.js'
 import { track } from './process-tracker.js'
 
-export interface GitCommandOptions { signal?: AbortSignal; timeoutMs?: number; maxBuffer?: number }
+export interface GitCommandOptions { signal?: AbortSignal; timeoutMs?: number; maxBuffer?: number; index?: TemporaryGitIndex }
 export async function gitCommand(cwd: string, args: string[], options: GitCommandOptions = {}) {
   options.signal?.throwIfAborted()
   return new Promise<{ status: number | null; stdout: string; stderr: string; interrupted: boolean }>(resolve => {
-    const child = track(spawnGit(args, { cwd, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C', LANG: 'C' } }))
+    const child = track(spawnGit(args, { cwd, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C', LANG: 'C' } }, options.index))
     const chunks: { stdout: Buffer[]; stderr: Buffer[] } = { stdout: [], stderr: [] }
     let bytes = 0, interrupted = false, cleanup: Promise<unknown> = Promise.resolve()
     const stop = () => {

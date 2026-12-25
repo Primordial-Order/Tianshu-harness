@@ -41,6 +41,8 @@ export interface VerificationSnapshotInit {
   baselineHead: string
   /** Files owned by the current session (repo-relative or absolute-under-baseCwd). */
   ownedFiles: string[]
+  /** Index-only deletions must not be copied back as new untracked files. */
+  stagedDeletions?: ReadonlySet<string>
   /** Cross-session lock guarding .git/worktrees mutations. Injectable for tests;
    *  defaults to a RepoLock on .rivet/worktree-registry.lock under baseCwd. */
   lock?: RepoLock
@@ -156,6 +158,7 @@ async function overlayOwnedDiff(
   worktreePath: string,
   baselineHead: string,
   ownedFiles: string[],
+  stagedDeletions?: ReadonlySet<string>,
 ): Promise<OverlayResult> {
   const rels: string[] = []
   const abs: string[] = []
@@ -163,7 +166,7 @@ async function overlayOwnedDiff(
     const rel = toRepoRelative(baseCwd, f)
     if (!rel) continue
     rels.push(rel)
-    abs.push(isAbsolute(f) ? f : join(baseCwd, f))
+    if (!stagedDeletions?.has(rel.replaceAll('\\', '/'))) abs.push(isAbsolute(f) ? f : join(baseCwd, f))
   }
 
   let appliedDiff = false
@@ -176,7 +179,7 @@ async function overlayOwnedDiff(
     // Diff baseline.head against the live working tree for owned paths only.
     // Captures tracked modifications and deletions; untracked-new files do not
     // appear here (git diff ignores untracked) — they go through materializeScope.
-    const diff = await gitAsync(baseCwd, ['diff', '--no-color', baselineHead, '--', ...rels])
+    const diff = await gitAsync(baseCwd, ['--literal-pathspecs', 'diff', '--no-color', '--no-renames', baselineHead, '--', ...rels])
     if (diff.status !== 0) {
       throw new Error(`VSW overlay: git diff failed for baseline ${baselineHead.slice(0, 12)}: ${diff.stderr.trim()}`)
     }
@@ -253,7 +256,7 @@ export async function createVerificationSnapshot(init: VerificationSnapshotInit)
       // 回收的前提。漏传就只能靠人手清，`.rivet/vsw/` 会无界增长。
       await createWorktreeAtAsync(init.baseCwd, path, init.baselineHead, init.sessionId)
     })
-    const overlay = await overlayOwnedDiff(init.baseCwd, path, init.baselineHead, ownedFiles)
+    const overlay = await overlayOwnedDiff(init.baseCwd, path, init.baselineHead, ownedFiles, init.stagedDeletions)
     // Wire snapshot deps: symlink node_modules/.venv from base repo for tests.
     const deps = provisionSnapshotDeps(init.baseCwd, path)
     if (deps.warnings.length > 0) {

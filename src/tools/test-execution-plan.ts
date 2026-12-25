@@ -4,11 +4,12 @@ import { classifyVerificationCommand, shellWord } from './verification-command.j
 import { canonicalTestPath, insideTestRoot, readTestPackage, testPackageManager } from './test-workspaces.js'
 import { installedTestRunner, resolveRunnerDependency } from './test-runner-module.js'
 import type { TestRunner } from './test-runner-options.js'
+import { pythonTestCommand } from './python-test-command.js'
 
 export interface TestExecutionGroup {
   cwd: string
   packageRoot: string
-  runner: TestRunner
+  runner: TestRunner | 'pytest'
   command: string
   args: string[]
   files: string[]
@@ -49,7 +50,7 @@ function packageForFile(root: string, file: string): string {
   return directory
 }
 /** Pure planning: no runner starts, no dependency is installed and no obligation disappears. */
-export function buildTestExecutionPlan(cwd: string, selection: { files?: readonly string[]; filter?: string; projects?: readonly string[]; shard?: false } = {}): TestExecutionPlan {
+export function buildTestExecutionPlan(cwd: string, selection: { files?: readonly string[]; filter?: string; projects?: readonly string[]; shard?: false; candidateOnly?: boolean } = {}): TestExecutionPlan {
   const root = resolve(cwd), plan: TestExecutionPlan = { version: 1, repositoryRoot: root, groups: [], blocked: [] }
   const block = (files: string[], code: TestPlanBlock['code'], reason: string, candidates?: string[]) => plan.blocked.push({ files, code, reason, ...(candidates ? { candidates } : {}) })
   if (selection.files && selection.filter || selection.files && (!selection.files.length || selection.files.some(file => typeof file !== 'string' || !file))) {
@@ -70,19 +71,32 @@ export function buildTestExecutionPlan(cwd: string, selection: { files?: readonl
     }
   }
   const groups = new Map<string, string[]>()
+  const python: string[] = []
   for (const file of files) {
+    if (selection.candidateOnly && /\.py$/i.test(file)) {
+      if (pythonTestCommand(root, [file])) python.push(file)
+      else block([file], 'invalid_selection', 'Python 测试必须位于候选树内且可读。')
+      continue
+    }
     const path = resolve(root, file)
     const outside = isAbsolute(file) || !insideTestRoot(root, path) || !insideTestRoot(canonicalTestPath(root), canonicalTestPath(path))
     const exists = !outside && existsSync(path) && statSync(path).isFile()
     if (!exists || !SOURCE.test(file)) {
       const languageUnsupported = exists && !SOURCE.test(file)
       block([file], 'invalid_selection', outside ? `目标必须位于当前仓库内；${file} 越出仓库或软链到了仓库外。`
-        : languageUnsupported ? `${file} 的语言不在逐文件采证范围内：files/deliveryFiles 的逐文件完成证明只覆盖 JS/TS（.js/.jsx/.ts/.tsx/.mjs/.cjs）。Python 测试请用 files=["${file}"] 定向或 filter，会路由到 pytest；其他语言用 bash 运行项目自己的命令。`
+        : languageUnsupported ? `${file} 的语言不在逐文件采证范围内。Python 测试请用 files 指定路径，搭配 deliveryFiles 在候选树上逐文件采证。`
         : `目标测试文件不存在：${file}。请确认路径相对仓库根目录且文件已落盘。`)
       continue
     }
     const directory = packageForFile(root, file), owned = groups.get(directory) ?? []
     owned.push(relative(root, path).replaceAll('\\', '/')); groups.set(directory, owned)
+  }
+  for (let i = 0; i < python.length; i += 20) {
+    const batch = python.slice(i, i + 20)
+    const command = pythonTestCommand(root, batch)
+    if (!command) { block(batch, 'invalid_selection', 'Python 候选文件已变化。'); continue }
+    plan.groups.push({ cwd: root, packageRoot: root, runner: 'pytest', command: command.command, args: command.args,
+      files: batch, display: command.display, originalCommand: 'pytest', runnerArgv: ['pytest', ...command.args], proof: 'file-completion-v2' })
   }
   if (!files.length && !plan.blocked.length) groups.set(root, [])
   for (const [directory, targets] of groups) {

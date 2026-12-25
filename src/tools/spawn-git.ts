@@ -17,6 +17,8 @@
 import { spawn, spawnSync, execFile } from 'node:child_process'
 import type { SpawnSyncOptions, SpawnOptions, ExecFileOptions } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getResolvedEnv } from './resolved-env.js'
 import { spawnOwnedCommand, type OwnedCommand, type SpawnOwnedCommandDeps } from './process-kill.js'
@@ -127,6 +129,19 @@ export function spawnGitSync(
   }
 }
 
+// Only an index created here can override the sanitized environment.
+const indexPath = Symbol('temporary git index')
+export type TemporaryGitIndex = { readonly [indexPath]: string }
+
+export async function withTemporaryGitIndex<T>(run: (index: TemporaryGitIndex) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), 'rivet-git-index-'))
+  try {
+    return await run({ [indexPath]: join(dir, 'index') })
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+  }
+}
+
 /**
  * Async git spawn. Returns `ChildProcess` so callers can use `track()`,
  * `gracefulKill()`, `AbortSignal`, and pipe stdio as they do with bare `spawn`.
@@ -135,10 +150,12 @@ export function spawnGitSync(
 export function spawnGit(
   args: string[],
   opts?: SpawnOptions,
+  index?: TemporaryGitIndex,
 ): ReturnType<typeof spawn> {
   const cwd = typeof opts?.cwd === 'string' ? opts.cwd : undefined
   const command = resolveGitCommand(opts?.env)
   const env = sanitizeGitEnv({ ...gitEnv(cwd), ...opts?.env })
+  if (index?.[indexPath]) env.GIT_INDEX_FILE = index[indexPath]
   return spawn(command, args, { ...opts, env, windowsHide: true })
 }
 

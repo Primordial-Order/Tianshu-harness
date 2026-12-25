@@ -2,9 +2,8 @@ import { prepareCompletionCaptureAsync, type AsyncCompletionCapture } from './te
 import { classifyVerificationCommand, verificationArgv, shellWord } from './verification-command.js'
 import { applyBatchCounts, formatTestCounts } from './test-output-counts.js'
 import { DisplayOutputBuffer } from './display-output-buffer.js'
-import { existsSync, statSync } from 'node:fs'
-import { canonicalTestPath, insideTestRoot } from './test-workspaces.js'
-import { validatePathSafe } from './path-validate.js'
+import { existsSync } from 'node:fs'
+import { pythonTestCommand } from './python-test-command.js'
 import { join, delimiter, win32 as winPath, posix as posixPath } from 'node:path'
 import type { Tool, ToolCallParams, ToolResult, VerificationMetadata, VerificationBlockedReason } from './types.js'
 import { track } from './process-tracker.js'
@@ -16,7 +15,7 @@ import { getResolvedEnv } from './resolved-env.js'
 import { createRequire } from 'node:module'
 import { completionFacts } from './verification-facts.js'
 import { loadDeclaredVerify } from '../config/verify-config.js'
-import { buildLegacyTestCommand, type TestCommand } from './legacy-test-command.js'
+import { buildLegacyTestCommand, hasPythonProjectMarker, type TestCommand } from './legacy-test-command.js'
 import { OutputStreamBudget } from './output-stream-budget.js'
 import { runTestPhases } from './run-test-phases.js'
 import { runPlannedTests } from './run-planned-tests.js'
@@ -344,19 +343,6 @@ function buildExecutionEnv(cwd: string, pythonRuntime = false): NodeJS.ProcessEn
   }
 }
 
-function pythonTestCommand(cwd: string, files: string[]): RunnableTestCommand | undefined {
-  const root = canonicalTestPath(cwd)
-  const args = [...new Set(files)]
-  for (const file of args) {
-    if (/^[-@]|[\0\r\n]/.test(file) || winPath.isAbsolute(file) || posixPath.isAbsolute(file)) return
-    const check = validatePathSafe(cwd, file, 'read')
-    if (!check.ok || !insideTestRoot(root, canonicalTestPath(check.path))) return
-    try { if (!statSync(check.path).isFile()) return } catch { return }
-  }
-  const display = 'pytest ' + args.map(file => /^[\w./-]+$/.test(file) ? file : shellWord(file)).join(' ')
-  return { type: 'run', command: 'pytest', args, display, runner: 'pytest', scope: 'targeted', targetFiles: args }
-}
-
 export const RUN_TESTS_TOOL: Tool = {
   definition: {
     name: 'run_tests',
@@ -365,7 +351,7 @@ export const RUN_TESTS_TOOL: Tool = {
 ### 用法
 - 修改代码后用 run_tests 验证改动
 - files 接受精确仓库相对路径，可跨包；与 filter 互斥
-- Python 测试：files=["tests/test_x.py"]（可多文件）直接路由到 pytest；deliveryFiles/projects/shard/check=typecheck 仅支持 JS/TS
+- Python 测试可用 files=["tests/test_x.py"]（可多文件）或精确 .py 路径 filter。搭配 deliveryFiles 在候选树内运行 pytest 并逐文件采证。纯 Python 项目可显式指定 full=true。projects/shard/check=typecheck 仅支持 JS/TS
 - deliveryFiles 指定本次拟提交的文件，验证在当前 HEAD + 这些文件改动的隔离候选树上运行；与 files（测试文件）含义不同
 - check="typecheck" 与 deliveryFiles 合用，仅在本地 tsc 的项目配置覆盖全部候选 TypeScript 文件时提供同树类型检查证明
 - filter 按文件名／词干定位 .test/.spec；重名返回候选，不选择第一项
@@ -395,7 +381,7 @@ export const RUN_TESTS_TOOL: Tool = {
         full: { type: 'boolean', description: '用户明确要求全量测试时设置 true；与 files/filter 互斥。遵循现有工具审批。' },
         environment: { type: 'string', enum: ['workspace', 'candidate', 'compare'], description: '默认只运行一个环境；deliveryFiles 默认 candidate。compare 显式要求候选与工作区对照。' },
         files: { type: 'array', items: { type: 'string' }, minItems: 1, description: '精确的仓库相对测试路径；可以跨包，与 filter 互斥。支持 JS/TS 与 Python：全为 .py 时路由到 pytest（多文件可一次给出）；Python 与 JS/TS 不能混在同一次调用。' },
-        deliveryFiles: { type: 'array', items: { type: 'string' }, minItems: 1, description: '拟提交的仓库相对文件路径；仅验证这些改动与当前 HEAD 形成的候选树。仅支持 JS/TS 候选树——Python 项目请用 files=["tests/test_x.py"]。' },
+        deliveryFiles: { type: 'array', items: { type: 'string' }, minItems: 1, description: '拟提交的仓库相对文件路径。仅验证这些改动与当前 HEAD 形成的候选树。支持 JS/TS 和 Python。测试范围另用 files、filter 或 full 指定。' },
         check: { type: 'string', enum: ['typecheck'], description: '对 deliveryFiles 候选树做完整本地 TypeScript 类型检查；不运行测试。仅支持 TypeScript。' },
         projects: { type: 'array', items: { type: 'string' }, description: '明确选择配置项目，空数组表示配置的全部项目；必须同时给出 files/filter 或显式 full。仅支持 JS/TS 项目。' },
         shard: { type: 'boolean', enum: [false], description: '显式取消原 Jest/Vitest 分片，用于剩余文件定向补测。仅用于 JS/TS。' },
@@ -412,9 +398,10 @@ export const RUN_TESTS_TOOL: Tool = {
     if (reused) return reused
     const selected = params.input.files
     const hasPythonFiles = Array.isArray(selected) && selected.some(f => typeof f === 'string' && /\.py$/i.test(f))
-    if (hasPythonFiles && (params.input.deliveryFiles !== undefined || params.input.projects !== undefined
-      || params.input.shard !== undefined || params.input.check !== undefined)) {
-      return { content: 'deliveryFiles、projects、shard、check 仅支持 JS/TS。Python 测试请单独使用 files。', isError: true, errorKind: 'format_error' }
+    const pythonFilter = params.input.deliveryFiles !== undefined && typeof params.input.filter === 'string' && /\.py$/i.test(params.input.filter)
+    const pythonChanges = Array.isArray(params.input.deliveryFiles) && params.input.deliveryFiles.some(f => typeof f === 'string' && /\.py$/i.test(f))
+    if ((hasPythonFiles || pythonFilter || pythonChanges) && params.input.check !== undefined) {
+      return { content: 'check=typecheck 仅支持 TypeScript。Python 测试请用 files 指定测试文件。', isError: true, errorKind: 'format_error' }
     }
     if (params.input.deliveryFiles !== undefined) {
       const files = params.input.deliveryFiles
@@ -467,13 +454,28 @@ export const RUN_TESTS_TOOL: Tool = {
       || (params.input.environment === 'candidate' || params.input.environment === 'compare') && params.input.deliveryFiles === undefined && !params.verificationSnapshot) {
       return { content: 'candidate/compare 环境需要 deliveryFiles；workspace 不接受 deliveryFiles。环境选择不扩大测试范围。', isError: true, errorKind: 'format_error' }
     }
-    if (hasPythonFiles) {
-      if (!selected.every((file): file is string => typeof file === 'string' && /\.py$/i.test(file))) {
+    const executionRoot = params.verificationSnapshot?.path ?? params.cwd
+    const pythonFull = params.verificationSnapshot?.candidateOnly && params.input.full === true && (pythonChanges
+      || (!existsSync(join(executionRoot, 'package.json')) && await hasPythonProjectMarker(executionRoot)))
+    if (hasPythonFiles || pythonFilter || pythonFull) {
+      if (selected !== undefined && params.input.filter !== undefined) return { content: 'files 与 filter 互斥。', isError: true, errorKind: 'format_error' }
+      if (params.input.projects !== undefined || params.input.shard !== undefined) {
+        return { content: 'projects、shard 仅支持 JS/TS。', isError: true, errorKind: 'format_error' }
+      }
+      if (pythonFull) {
+        if (existsSync(join(executionRoot, 'package.json'))) {
+          return { content: '混合项目请用 files 明确选择 Python 测试，避免把单一语言的测试记为项目全量。', isError: true, errorKind: 'format_error' }
+        }
+        return runTestPhases(params, { type: 'run', command: 'pytest', args: [], display: 'pytest', runner: 'pytest', scope: 'full' }, undefined, remaining)
+      }
+      const paths = pythonFilter ? [filter!] : selected
+      if (!Array.isArray(paths) || !paths.every((file): file is string => typeof file === 'string' && /\.py$/i.test(file))) {
         return { content: 'files 不能混合 Python 与 JS/TS 测试文件，请分开运行。', isError: true, errorKind: 'format_error' }
       }
-      if (params.input.filter !== undefined) return { content: 'files 与 filter 互斥。', isError: true, errorKind: 'format_error' }
-      const testCommand = pythonTestCommand(params.cwd, selected)
-      if (!testCommand) return { content: 'Python 测试必须使用仓库内存在的可读文件的相对路径。', isError: true, errorKind: 'format_error' }
+      const testCommand = pythonTestCommand(executionRoot, paths)
+      if (!testCommand || params.input.environment === 'compare' && !pythonTestCommand(params.cwd, paths)) {
+        return { content: 'Python 测试必须使用执行环境中存在的可读文件的仓库相对路径。', isError: true, errorKind: 'format_error' }
+      }
       return runTestPhases(params, testCommand, undefined, remaining)
     }
     if (params.input.deliveryFiles !== undefined || params.input.projects !== undefined || params.input.shard !== undefined || params.input.files !== undefined || existsSync(join(params.cwd, 'package.json')) && !loadDeclaredVerify(params.cwd).test
@@ -545,11 +547,12 @@ export type PrepareTestCompletion = (
   repositoryRoot: string | undefined,
   deadline: number,
   signal: AbortSignal | undefined,
+  pytestTargets?: string[],
 ) => Promise<AsyncCompletionCapture | undefined>
 
 /** Default seam: hand the command to the evidence process worker. */
-export const defaultPrepareTestCompletion: PrepareTestCompletion = (command, cwd, repositoryRoot, deadline, signal) =>
-  prepareCompletionCaptureAsync(command, cwd, 'bash', repositoryRoot, deadline, signal)
+export const defaultPrepareTestCompletion: PrepareTestCompletion = (command, cwd, repositoryRoot, deadline, signal, pytestTargets) =>
+  prepareCompletionCaptureAsync(command, cwd, 'bash', repositoryRoot, deadline, signal, pytestTargets)
 
 const defaultRunTestDeps: RunTestCommandDeps = {
   spawn: (command, args, options) => track(spawnHidden(command, [...args], options)),
@@ -577,11 +580,12 @@ export async function runTestCommandIn(
   // a shell (else modern Node throws EINVAL); node/pytest spawn directly.
   // Declared commands (verify.test / fingerprint) are full shell strings.
   const prepareCompletion = deps.prepareCompletion ?? defaultPrepareTestCompletion
-  const completion = await prepareCompletion(testCommand.shell ? testCommand.command : [testCommand.command, ...testCommand.args].map(shellWord).join(' '), cwd, repositoryRoot, startTime + timeout, params.abortSignal)
+  const pytestTargets = testCommand.runner === 'pytest' && params.verificationSnapshot?.candidateOnly ? testCommand.args : undefined
+  const completion = await prepareCompletion(testCommand.shell ? testCommand.command : [testCommand.command, ...testCommand.args].map(shellWord).join(' '), cwd, repositoryRoot, startTime + timeout, params.abortSignal, pytestTargets)
   timeout = Math.max(0, timeout - (Date.now() - startTime))
   if (timeout <= 0 || params.abortSignal?.aborted) { completion?.dispose(); return Promise.resolve(verificationBudgetStop(testCommand, startTime, params.abortSignal?.aborted ? 'cancelled' : 'timeout')) }
   if (completion?.preparationError) { completion.dispose(); return Promise.resolve({ content: completion.preparationError, isError: true, verification: { ...buildBlockedVerification(testCommand, startTime, 'unknown_runner', completion.preparationError), coverage: await completion.read(-1), targetFiles: testCommand.targetFiles } }) }
-  const capturedArgv = completion ? verificationArgv(completion.command) : undefined
+  const capturedArgv = completion && !pytestTargets ? verificationArgv(completion.command) : undefined
   const executionCommand = capturedArgv?.[0] ?? testCommand.command
   const executionArgs = capturedArgv?.slice(1) ?? testCommand.args
   let spawnSpec: ResolvedTestSpawn
@@ -825,7 +829,16 @@ export async function runTestCommandIn(
           if (rawTail.length > 0) failureContent = `${truncated}\n\n[运行器输出尾部]\n${rawTail}`
         }
 
-        const content = exitCode === 0 && parsed.passed === 0 && parsed.failed === 0
+        // Settle the receipt and the user-visible result with the same facts.
+        const incomplete = pytestTargets && exitCode === 0 && !coverage?.complete
+        if (incomplete) {
+          verification.status = 'blocked'
+          verification.blockedReason = 'unknown_runner'
+          verification.userGuidance = coverage?.scopeError ?? '缺少 pytest 逐文件执行记录'
+          if (!coverage?.totals) verification.countsReliable = false
+        }
+        const content = incomplete ? `提交候选验证未完成。${verification.userGuidance}。`
+            : exitCode === 0 && parsed.passed === 0 && parsed.failed === 0
             ? `命令已退出（exit 0）；未观察到通过用例，测试结果未知。\n${truncated}`
             : exitCode === 0
             ? (parsed.passed === 0 && !parsed.duration
@@ -841,7 +854,7 @@ export async function runTestCommandIn(
           exitCode: typeof code === 'number' ? code : undefined,
           rawPath,
           verification,
-          isError: exitCode !== 0,
+          isError: exitCode !== 0 || Boolean(incomplete),
         })
       })
 

@@ -1,6 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync, spawn } from 'node:child_process'
@@ -276,6 +276,60 @@ describe('commitScopedFiles', () => {
     // No commit landed and the lock was NOT deleted (a live process may hold it).
     assert.equal(git(['rev-parse', 'HEAD']).trim(), before)
     assert.equal(existsSync(lockPath), true)
+  })
+
+  for (const mixed of [false, true]) {
+    it(`#580 preserves index-only deletion, local copy and unrelated staged changes (mixed=${mixed})`, async () => {
+      git(['rm', '--cached', '--', 'owned.txt'])
+      writeFileSync(join(TMP, 'owned.txt'), 'local only')
+      writeFileSync(join(TMP, 'other.txt'), 'unrelated index')
+      git(['add', '--', 'other.txt'])
+      const other = git(['ls-files', '-s', 'other.txt'])
+      const files = ['owned.txt']
+      if (mixed) {
+        files.push('new file.txt')
+        writeFileSync(join(TMP, 'new file.txt'), 'new')
+      }
+      const result = await commitScopedFiles({ cwd: TMP, files, message: 'stop tracking', expectedVersion: captureCommitVersion(TMP, files)! })
+      assert.equal(result.ok, true, result.output)
+      assert.equal(git(['ls-tree', '--name-only', 'HEAD', '--', 'owned.txt']), '')
+      assert.equal(git(['ls-files', 'owned.txt']), '')
+      assert.equal(readFileSync(join(TMP, 'owned.txt'), 'utf8'), 'local only')
+      assert.equal(git(['ls-files', '-s', 'other.txt']), other)
+      assert.equal(git(['diff', '--cached', '--name-only']).trim(), 'other.txt')
+      assert.deepEqual(git(['diff-tree', '--no-commit-id', '--name-only', '-r', 'HEAD']).trim().split('\n'), files.sort())
+    })
+  }
+
+  it('#580 skipping a stale sibling must not accept a changed deletion intent', async () => {
+    git(['rm', '--cached', '--', 'owned.txt'])
+    writeFileSync(join(TMP, 'owned.txt'), 'new local contents')
+    const files = ['owned.txt', 'gone.txt']
+    const expectedVersion = captureCommitVersion(TMP, files)!
+    git(['add', '--', 'owned.txt'])
+    const before = git(['ls-files', '--stage'])
+    const result = await commitScopedFiles({ cwd: TMP, files, expectedVersion, message: 'stop tracking' })
+    assert.equal(result.reason, 'index-changed')
+    assert.equal(git(['ls-files', '--stage']), before)
+    assert.equal(git(['log', '-1', '--format=%s']).trim(), 'init')
+  })
+
+  it('#580 handles an already staged deletion without a worktree copy', async () => {
+    git(['rm', '--', 'owned.txt'])
+    const result = await commitScopedFiles({ cwd: TMP, files: ['owned.txt'], message: 'delete' })
+    assert.equal(result.ok, true, result.output)
+    assert.equal(git(['ls-tree', '--name-only', 'HEAD', '--', 'owned.txt']), '')
+  })
+
+  it('#580 does not report a verified commit when a hook changes its scope', { skip: process.platform === 'win32' }, async () => {
+    writeFileSync(join(TMP, 'owned.txt'), 'changed')
+    writeFileSync(join(TMP, 'other.txt'), 'other')
+    writeFileSync(join(TMP, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\ngit add -- other.txt\n', { mode: 0o755 })
+    const result = await commitScopedFiles({ cwd: TMP, files: ['owned.txt'], message: 'check actual diff' })
+    assert.equal(result.ok, false)
+    assert.equal(result.reason, 'commit-unverified')
+    assert.equal(result.commitSha, git(['rev-parse', 'HEAD']).trim())
+    assert.match(result.output, /do not retry/i)
   })
 
   it('commits deletions of tracked files whose worktree copy is gone (D status)', async () => {

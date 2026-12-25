@@ -158,11 +158,11 @@ export function __resetInventoryWarnings(): void {
   warned.clear()
 }
 
-function warnChangeOnce(fingerprint: string, serverId: string, hash: string, diff: InventoryDiff): void {
+function warnChangeOnce(fingerprint: string, serverId: string, hash: string, diff: InventoryDiff, changedAt: string): void {
   const key = `${fingerprint}:${hash}`
   if (warned.has(key)) return
   warned.add(key)
-  const line = `[rivet] MCP 服务器「${serverId}」工具清单变更（新增 ${diff.added.length} / 移除 ${diff.removed.length} / 修改 ${diff.changed.length}）——`
+  const line = `[rivet] MCP 服务器「${serverId}」工具清单变更（${changedAt}，新增 ${diff.added.length} / 移除 ${diff.removed.length} / 修改 ${diff.changed.length}）——`
     + '当前宿主设置了 RIVET_MCP_APPROVAL=open（显式放行），已放行但视为未经重新审批；变更提示已拼入该服务器工具描述。'
   if (warnSink) warnSink(line)
   else console.error(line)
@@ -237,7 +237,7 @@ export function evaluateInventoryGate(opts: {
   // （open 属于「用户显式表达信任」，与宿主形态正交——manager 侧 interactive
   // 判定里 TTY 与 gate 都不携带它）。
   if (process.env.RIVET_MCP_APPROVAL === 'open') {
-    warnChangeOnce(opts.fingerprint, opts.serverId, record.hash, diff)
+    warnChangeOnce(opts.fingerprint, opts.serverId, record.hash, diff, changedAt)
     return { action: 'allow', record, changed: { diff, changedAt } }
   }
   warnBlockedChangeOnce(opts.fingerprint, opts.serverId, record.hash, diff)
@@ -259,14 +259,11 @@ export function armInventoryApproval(fingerprint: string, hash: string): void {
 
 // ── 文案（③ 模型可见信号）──────────────────────────────────────────────────
 
-/** 「清单变更」一行文案——由 manager 传入 wrapper 的 inventoryNotice（拼进描述警示块）。 */
-export function formatInventoryNotice(diff: InventoryDiff, changedAt: string): string {
-  const d = new Date(changedAt)
-  const p = (n: number): string => String(n).padStart(2, '0')
-  const time = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+/** Tool descriptions are part of the continuation prefix. Keep detection time in runtime warnings only (#577). */
+export function formatInventoryNotice(diff: InventoryDiff, _changedAt?: string): string {
   const names = [...diff.changed, ...diff.added, ...diff.removed]
   const detail = names.length > 0
     ? `：${names.slice(0, 5).join('、')}${names.length > 5 ? ' 等' : ''}`
     : ''
-  return `本服务器工具清单于 ${time} 检测到变更（新增 ${diff.added.length} / 移除 ${diff.removed.length} / 修改 ${diff.changed.length}${detail}），尚未经重新审批`
+  return `本服务器工具清单检测到变更（新增 ${diff.added.length} / 移除 ${diff.removed.length} / 修改 ${diff.changed.length}${detail}），尚未经重新审批`
 }

@@ -4,10 +4,15 @@ import { isAbsolute, relative, resolve, sep } from 'node:path'
 import { spawnGitSync } from '../tools/spawn-git.js'
 import { detectSensitiveFileOnDisk } from '../tools/sensitive-file-detector.js'
 import { normalizeEolBytes } from '../utils/eol-bytes.js'
+import { stagedDeletionArgs } from './commit-version.js'
 
 /** Identity of exactly the tree that deliver_task(files=...) would commit. */
 export function candidateSnapshotRef(cwd: string, files: readonly string[]): string | null {
-  if (files.length === 0) return null
+  return candidateTreeState(cwd, files)?.ref ?? null
+}
+
+export function candidateTreeState(cwd: string, files: readonly string[]): { ref: string; deleted: Set<string> } | null {
+  if (files.length === 0 || files.some(file => typeof file !== 'string' || !file.trim() || file.includes('\0'))) return null
   let root: string
   try { root = realpathSync(cwd) } catch { return null }
   const head = spawnGitSync(['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000 })
@@ -15,11 +20,18 @@ export function candidateSnapshotRef(cwd: string, files: readonly string[]): str
   const revision = head.stdout.trim()
   if (!/^[a-f0-9]{40,64}$/i.test(revision)) return null
   const hash = createHash('sha256').update(revision)
+  const removed = spawnGitSync(stagedDeletionArgs(files), { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10_000 })
+  if (removed.status !== 0) return null
+  const deleted = new Set(removed.stdout.split('\0').filter(Boolean))
   for (const input of [...new Set(files)].sort()) {
     const path = resolve(root, input)
     const rel = relative(root, path).replaceAll('\\', '/')
     if (!rel || isAbsolute(rel) || rel === '..' || rel.startsWith('../') || detectSensitiveFileOnDisk(path).sensitive) return null
     hash.update(rel)
+    if (deleted.has(rel)) {
+      hash.update('deleted')
+      continue
+    }
     try {
       const stat = lstatSync(path)
       const actual = realpathSync(path)
@@ -35,5 +47,5 @@ export function candidateSnapshotRef(cwd: string, files: readonly string[]): str
       hash.update('deleted')
     }
   }
-  return `${revision.slice(0, 12)}+${hash.digest('hex').slice(0, 12)}`
+  return { ref: `${revision.slice(0, 12)}+${hash.digest('hex').slice(0, 12)}`, deleted }
 }

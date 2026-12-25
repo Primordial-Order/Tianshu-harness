@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { groupTeamTasks, validateTaskDependencies } from '../team-grouping.js'
 import {
   hasOverlappingFiles,
   parseTeamTaskDrafts,
@@ -251,6 +252,34 @@ Alternate task
 `)
     const t2 = tasks.find(t => t.id === 'T2')!
     assert.deepEqual(t2.dependsOn, ['T1', { dependsOn: 'T3', onFailure: 'skip' }])
+  })
+
+  it('keeps Task and Step identifiers intact through grouping, including conditional edges', () => {
+    const tasks = parseTeamTasks(`
+### Task 1: first
+- 文件: a.py
+- 依赖: 无
+### Step 2a: second
+- 文件: b.py
+- 依赖：Task   1
+### T3: third
+- 文件: c.py
+- depends on: Task 1，Step 2a(onFailure:alternate:Task 1)
+### Task 4: fourth
+- 文件: d.py
+- 前置：Task 1 Step 2a T3 Task 1
+`)
+    assert.deepEqual(tasks[1]!.dependsOn, ['Task 1'])
+    assert.deepEqual(tasks[2]!.dependsOn, ['Task 1', { dependsOn: 'Step 2a', onFailure: 'alternate', alternateOrderId: 'Task 1' }])
+    assert.deepEqual(tasks[3]!.dependsOn, ['Task 1', 'Step 2a', 'T3'])
+    assert.deepEqual(validateTaskDependencies(tasks).dangling, [])
+    assert.equal(groupTeamTasks(tasks).length, 4)
+  })
+
+  it('preserves an unknown multi-word dependency for diagnosis and ignores prose', () => {
+    const tasks = parseTeamTasks('### Task 2: second\n- 描述：升级依赖版本\n- 依赖: Task 99, T7')
+    assert.deepEqual(tasks[0]!.dependsOn, ['Task 99', 'T7'])
+    assert.deepEqual(validateTaskDependencies(tasks).dangling.map(d => d.missingDep), ['Task 99', 'T7'])
   })
 
   it('filters out Chinese placeholder dependencies like 无, 无依赖, - (issue #562)', () => {

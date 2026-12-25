@@ -63,6 +63,7 @@ export function enrichVerificationRun(cwd: string, owner: string, verification: 
   }
 }
 function coverageStatus(v: VerificationMetadata): VerificationRun['coverageStatus'] {
+  if (v.coverage?.runner === 'pytest' && !v.coverage.complete) return 'partial'
   return v.coverage?.executionComplete === true ? 'complete' : v.coverage ? 'partial' : 'unknown'
 }
 function resultOutcome(v: VerificationMetadata): VerificationRun['outcome'] {

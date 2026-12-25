@@ -1,7 +1,8 @@
 import type { CommitVersion, VersionDiffKind } from './commit-version.js'
-import { commitPaths, diffCommitVersion } from './commit-version.js'
+import { commitPaths, diffCommitVersion, stagedDeletionArgs } from './commit-version.js'
 import { captureCommitVersionAsync, captureCommitVersionDetailed, type CommitVersionCapture } from './commit-version-async.js'
 import { gitCommand } from '../tools/git-command.js'
+import { withTemporaryGitIndex, type TemporaryGitIndex } from '../tools/spawn-git.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -31,6 +32,7 @@ export type ScopedCommitReason =
   | 'staging-head-changed'
   | 'staging-files-changed'
   | 'commit-interrupted'
+  | 'commit-unverified'
   | 'nothing-to-commit'
   | 'git-add-failed'
   | 'git-commit-failed'
@@ -61,28 +63,50 @@ function isLockContention(output: string): boolean {
   return lower.includes('index.lock') && (lower.includes('file exists') || lower.includes('another git process'))
 }
 
-/** Classify owned paths before `git add`: a path missing from BOTH the worktree
- *  and the git index is stale — its deletion was already committed by another
- *  session. Staging it fails with a raw "pathspec did not match" error that
- *  costs a full outer deliver_task retry. Skip and report instead. A missing
- *  worktree copy still present in the index is a staged deletion (D status):
- *  `git add -- <path>` stages the removal, so it must be kept. */
-async function classifyStalePaths(cwd: string, files: string[], signal?: AbortSignal): Promise<{ addable: string[]; stale: string[] }> {
+/** A staged deletion remains in scope even if the worktree copy is absent. */
+async function classifyStalePaths(cwd: string, files: string[], deleted: Set<string>, signal?: AbortSignal) {
   const addable: string[] = []
   const missing: string[] = []
   for (const f of files) {
-    if (existsSync(join(cwd, f))) addable.push(f)
+    if (deleted.has(f) || existsSync(join(cwd, f))) addable.push(f)
     else missing.push(f)
   }
   if (missing.length === 0) return { addable, stale: [] }
   const ls = await runGit(cwd, ['--literal-pathspecs', 'ls-files', '-z', '--', ...missing], signal)
-  const inIndex = new Set(ls.ok ? (ls.stdout ?? '').split('\0').filter(Boolean) : [])
+  if (!ls.ok) return
+  const inIndex = new Set(ls.stdout?.split('\0').filter(Boolean))
   const stale: string[] = []
   for (const f of missing) {
     if (inIndex.has(f)) addable.push(f) // deletion not yet staged — git add stages it
     else stale.push(f)                  // gone from the index too — committed externally
   }
   return { addable, stale }
+}
+
+const rawDiff = ['--raw', '--no-renames', '--no-abbrev', '--no-relative', '-z']
+
+// commit --only re-reads the worktree, which undoes rm --cached (#580). Build
+// HEAD + just the requested index entries instead. Hooks still run normally.
+async function commitSelectedIndex(cwd: string, head: string, files: string[], message: string, expected: string, signal: AbortSignal) {
+  const dir = await runGit(cwd, ['rev-parse', '--absolute-git-dir'], signal)
+  if (!dir.ok || !dir.stdout || ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'].some(name => existsSync(join(dir.stdout!.trim(), name)))) {
+    return { ok: false, output: 'Cannot isolate a scoped index during an unfinished Git operation.' }
+  }
+  const tree = await runGit(cwd, ['write-tree'], signal)
+  if (!tree.ok) return tree
+  return withTemporaryGitIndex(async index => {
+    const run = (args: string[]) => runGit(cwd, ['--literal-pathspecs', ...args], signal, index)
+    const base = await run(['read-tree', head])
+    if (!base.ok) return base
+    const selected = await run(['restore', '--staged', '--source=' + tree.stdout!.trim(), '--', ...files])
+    if (!selected.ok) return selected
+    const diff = await run(['diff', '--cached', ...rawDiff, head])
+    const current = await run(['rev-parse', 'HEAD'])
+    if (!diff.ok || diff.stdout !== expected || !current.ok || current.stdout?.trim() !== head) {
+      return { ok: false, output: 'Selected index or HEAD changed before commit. Inspect Git before retrying.' }
+    }
+    return run(['-c', 'core.abbrev=40', 'commit', '-m', message])
+  })
 }
 
 function shortHash(hash: string): string {
@@ -119,7 +143,23 @@ export async function commitScopedFiles(input: ScopedCommitInput): Promise<Scope
   const files = normalizeFiles(input.cwd, input.files)
   if (files.length === 0) return { ok: false, reason: 'empty-files', output: 'No owned files to commit.' }
 
-  const { addable, stale } = await classifyStalePaths(input.cwd, files, signal)
+  // Hash the full preview scope throughout, even if a stale path will be
+  // skipped during staging. Rebaselining a subset would lose index drift.
+  const expectedCapture: CommitVersionCapture = input.expectedVersion
+    ? { ok: true, version: input.expectedVersion }
+    : await captureCommitVersionDetailed(input.cwd, files, { signal })
+  if (!expectedCapture.ok) return baselineUnavailable(expectedCapture)
+  const expected = expectedCapture.version
+  const removed = await runGit(input.cwd, stagedDeletionArgs(files), signal)
+  if (!removed.ok) return { ok: false, reason: 'index-unreadable', output: removed.output }
+  const deleted = new Set(removed.stdout?.split('\0').filter(Boolean))
+  if ([...deleted].some(path => !files.includes(path))) {
+    return { ok: false, reason: 'index-unreadable', output: 'Select individual files for staged deletions.' }
+  }
+  const scope = await classifyStalePaths(input.cwd, files, deleted, signal)
+  if (!scope) return { ok: false, reason: 'index-unreadable', output: 'Cannot inspect missing paths in the index.' }
+  const { addable, stale } = scope
+  const toStage = addable.filter(file => !deleted.has(file))
   if (addable.length === 0) {
     return {
       ok: false,
@@ -131,25 +171,13 @@ export async function commitScopedFiles(input: ScopedCommitInput): Promise<Scope
     ? `⚠ Skipped ${stale.length} stale path(s) already committed externally: ${stale.join(', ')}\n`
     : ''
 
-  // 调用方的 expectedVersion 是按「原始提交集合」捕获的，而 current 按剔除 stale
-  // 后的 addable 捕获。captureCommitVersion 的 files 哈希输入含路径列表，两个集合
-  // 天然不可比——stale 非空时必然失配（issue #537 的 B 项）。stale 存在时按 addable
-  // 重新对齐基准：漂移检测窗口从调用方捕获时刻缩短到本函数内，紧随其后的半暂存检查仍在。
-  //
-  // 判序不可换：先确认基准捕获成功，再看两段是否不同。写反了就会把「基准读不出
-  // （敏感文件 / 路径逃逸 / git 失败）」读成「文件内容变了」。
-  const expectedCapture: CommitVersionCapture = stale.length === 0 && input.expectedVersion
-    ? { ok: true, version: input.expectedVersion }
-    : await captureCommitVersionDetailed(input.cwd, addable, { signal })
-  if (!expectedCapture.ok) return baselineUnavailable(expectedCapture)
-  const expected = expectedCapture.version
-  const currentCapture = await captureCommitVersionDetailed(input.cwd, addable, { signal })
+  const currentCapture = await captureCommitVersionDetailed(input.cwd, files, { signal })
   if (!currentCapture.ok) return baselineUnavailable(currentCapture)
   const versionDiff = diffCommitVersion(expected, currentCapture.version)
   if (versionDiff) {
     return { ok: false, reason: versionDiff, output: describeVersionDiff(versionDiff, expected, currentCapture.version) }
   }
-  const staged = await runGit(input.cwd, ['--literal-pathspecs', 'diff', '--cached', '--name-only', '-z', '--', ...addable], signal)
+  const staged = await runGit(input.cwd, ['--literal-pathspecs', 'diff', '--cached', '--no-renames', '--name-only', '-z', '--', ...addable], signal)
   const unstaged = await runGit(input.cwd, ['--literal-pathspecs', 'diff', '--name-only', '-z', '--', ...addable], signal)
   if (!staged.ok || !unstaged.ok) return { ok: false, reason: 'index-unreadable', output: 'Cannot verify selected index contents.' }
   const unstagedPaths = new Set((unstaged.stdout ?? '').split('\0').filter(Boolean))
@@ -157,11 +185,13 @@ export async function commitScopedFiles(input: ScopedCommitInput): Promise<Scope
     return { ok: false, reason: 'partially-staged', output: 'Selected file is partially staged. Separate its hunks or explicitly commit the reviewed index in Git; no files were staged.' }
   }
 
+  let expectedIndex = expected.index
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted()
-    const retryCapture = await captureCommitVersionDetailed(input.cwd, addable, { signal })
+    const retryCapture = await captureCommitVersionDetailed(input.cwd, files, { signal })
     if (!retryCapture.ok) return baselineUnavailable(retryCapture)
     const retryVersion = retryCapture.version
+    if (retryVersion.index !== expectedIndex) return { ok: false, reason: 'index-changed', output: 'Index changed before staging. Inspect Git before retrying.' }
     if (retryVersion.head !== expected.head || retryVersion.files !== expected.files) {
       const retryKind = retryVersion.head !== expected.head ? 'retry-head-changed' : 'retry-files-changed'
       const baseKind: VersionDiffKind = retryVersion.head !== expected.head ? 'head-changed' : 'files-changed'
@@ -172,8 +202,8 @@ export async function commitScopedFiles(input: ScopedCommitInput): Promise<Scope
     // 命令前）：归属文件名本身可能含 glob/magic 字符（如 `foo*`、`:(exclude)`），
     // 不加会被 git 当模式展开，暂存/提交范围就超出归属集合（实证：`git add --
     // 'foo*'` 会连 foo1.txt、foo2.txt 一并暂存）。与 git.ts 的 git 工具同口径。
-    const add = await runGit(input.cwd, ['--literal-pathspecs', 'add', '--', ...addable], signal)
-    if (!add.ok) {
+    const add = toStage.length ? await runGit(input.cwd, ['--literal-pathspecs', 'add', '--', ...toStage], signal) : undefined
+    if (add && !add.ok) {
       const delay = LOCK_RETRY_DELAYS_MS[attempt]
       if (delay !== undefined && isLockContention(add.output)) {
         await delayWait(delay, signal)
@@ -182,9 +212,10 @@ export async function commitScopedFiles(input: ScopedCommitInput): Promise<Scope
       return { ok: false, reason: 'git-add-failed', output: add.output }
     }
 
-    const readyCapture = await captureCommitVersionDetailed(input.cwd, addable, { signal })
+    const readyCapture = await captureCommitVersionDetailed(input.cwd, files, { signal })
     if (!readyCapture.ok) return baselineUnavailable(readyCapture)
     const ready = readyCapture.version
+    expectedIndex = ready.index
     if (ready.head !== expected.head || ready.files !== expected.files) {
       const stagingKind = ready.head !== expected.head ? 'staging-head-changed' : 'staging-files-changed'
       const baseKind: VersionDiffKind = ready.head !== expected.head ? 'head-changed' : 'files-changed'
@@ -198,7 +229,18 @@ export async function commitScopedFiles(input: ScopedCommitInput): Promise<Scope
     // 直接报 `abbrev length out of range`、整次提交失败（本机 git 2.43 实证）。
     // 40 是 SHA-1 的满长，在 SHA-256 上也是合法缩写，提交输出的哈希仍满足
     // 下方 commitSha 正则的 40–64 位要求。
-    const commit = await runGit(input.cwd, ['--literal-pathspecs', '-c', 'core.abbrev=40', 'commit', '-m', input.message, '--only', '--', ...addable], signal)
+    const planned = await runGit(input.cwd, ['--literal-pathspecs', 'diff', '--cached', ...rawDiff, '--', ...addable], signal)
+    if (!planned.ok) return { ok: false, reason: 'index-unreadable', output: planned.output }
+    if (deleted.size) {
+      const current = await runGit(input.cwd, stagedDeletionArgs(files), signal)
+      const stillDeleted = new Set(current.stdout?.split('\0'))
+      if (!current.ok || [...deleted].some(file => !stillDeleted.has(file))) {
+        return { ok: false, reason: 'index-changed', output: 'Selected index deletions changed during staging. Inspect Git before retrying.' }
+      }
+    }
+    const commit: Awaited<ReturnType<typeof runGit>> = deleted.size
+      ? await commitSelectedIndex(input.cwd, ready.head, addable, input.message, planned.stdout!, signal)
+      : await runGit(input.cwd, ['--literal-pathspecs', '-c', 'core.abbrev=40', 'commit', '-m', input.message, '--only', '--', ...addable], signal)
     if (!commit.ok && commit.interrupted) {
       const observed = await captureCommitVersionAsync(input.cwd, addable)
       return {
@@ -225,6 +267,13 @@ export async function commitScopedFiles(input: ScopedCommitInput): Promise<Scope
       return { ok: false, reason: 'git-commit-failed', output: commit.output }
     }
     const commitSha = [...(commit.stdout ?? '').matchAll(/^\[[^\]\r\n]+ ([a-f0-9]{40,64})\]/gm)].at(-1)?.[1]
+    const actual = commitSha && !signal.aborted
+      ? await runGit(input.cwd, ['diff-tree', '--root', '-r', '--no-commit-id', ...rawDiff, commitSha], signal).catch(() => undefined)
+      : undefined
+    if (!actual?.ok || actual.stdout !== planned.stdout) {
+      return { ok: false, reason: 'commit-unverified', commitSha,
+        output: `Git created a commit (${commitSha ?? 'SHA unknown'}), but its actual changes could not be matched to the selected index. Inspect the commit. Do not retry.\n${commit.output}` }
+    }
     return { ok: true, output: staleNote + commit.output, commitSha }
   }
 }
@@ -243,8 +292,8 @@ function normalizeFiles(cwd: string, files: string[]): string[] {
 
 async function delayWait(ms: number, signal: AbortSignal): Promise<void> { await delay(ms, undefined, { signal }) }
 
-async function runGit(cwd: string, args: string[], signal?: AbortSignal): Promise<ScopedCommitResult & { interrupted?: boolean; stdout?: string }> {
-  const result = await gitCommand(cwd, args, { signal })
+async function runGit(cwd: string, args: string[], signal?: AbortSignal, index?: TemporaryGitIndex): Promise<ScopedCommitResult & { interrupted?: boolean; stdout?: string }> {
+  const result = await gitCommand(cwd, args, { signal, index })
   const output = `${result.stdout}${result.stderr}`.trim()
   return { ok: result.status === 0, output: output || (result.status === 0 ? '' : `git ${args[0] ?? 'command'} failed`), stdout: result.stdout, interrupted: result.interrupted }
 }

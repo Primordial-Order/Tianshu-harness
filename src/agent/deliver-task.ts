@@ -416,6 +416,10 @@ export function createDeliverTaskTool(getB1Context: (params?: ToolCallParams) =>
         const executor = ctx.commitOwnedFiles ?? ((cwd, files, msg) => commitScopedFiles({ cwd, files, message: msg, expectedVersion: commitVersion ?? undefined, signal: params.abortSignal }))
         const commitResult = await executor(params.cwd, filesToCommit, message)
         if (!commitResult.ok) {
+          if (commitResult.reason === 'commit-unverified') {
+            lines.push('', `⚠️ Git 已创建提交，但与预期变更未核对一致。请检查提交，不要重复提交。\n${commitResult.output}`)
+            return { content: lines.join('\n'), isError: true, errorKind: 'delivery_gate' }
+          }
           lines.push('', `❌ Scoped commit failed: ${commitResult.output}`)
           if (commitResult.reason === 'version-unavailable' && commitResult.detail) {
             lines.push(`   Baseline diagnostics: ${commitResult.detail}`)

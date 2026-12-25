@@ -15,8 +15,9 @@ export function buildDeliveryVerificationPlan(cwd: string, required: readonly st
   const boundRef = candidateFiles?.length ? candidateRef ?? currentSnapshotRef : undefined
   const applicableEvidence = boundRef ? evidence.filter(event => event.meta?.snapshotRef === boundRef && !event.meta?.stale) : evidence
   const scopes = deliveryScopeProgress(active, applicableEvidence, currentSnapshotRef, Boolean(boundRef))
-  const plan = pending.length ? buildTestExecutionPlan(cwd, { files: pending, shard: false }) : undefined
+  const plan = pending.length ? buildTestExecutionPlan(cwd, { files: pending, shard: false, candidateOnly: !!candidateFiles?.length }) : undefined
   if (plan && scopes.requiredScopes.length) plan.groups = plan.groups.flatMap(group => {
+    if (group.runner === 'pytest') return [group]
     const missing = scopes.pendingScopes.filter(s => group.files.includes(s.path))
     const labels = [...new Set(missing.map(s => s.label ?? ''))]
     const unique = labels.every(label => label && new Set(scopes.requiredScopes.filter(s => group.files.includes(s.path) && s.label === label).map(s => s.project)).size === 1)

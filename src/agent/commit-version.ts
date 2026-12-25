@@ -12,6 +12,10 @@ export function commitPaths(files: string[]): string[] {
   return [...new Set(files.map(file => file.replaceAll('\\', '/')))].sort()
 }
 
+export function stagedDeletionArgs(files: readonly string[]): string[] {
+  return ['--literal-pathspecs', 'diff', '--cached', '--no-renames', '--relative', '--diff-filter=D', '--name-only', '-z', '--', ...files]
+}
+
 /** Hash only selected file bytes; never inspect credentials or escape the checkout. */
 export function captureCommitVersion(cwd: string, files: string[]): CommitVersion | null {
   const hash = createHash('sha256')
