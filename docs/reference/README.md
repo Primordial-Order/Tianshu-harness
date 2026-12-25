@@ -2,6 +2,8 @@
 
 本目录存放**长期有效的参考资料**：架构描述、指标基线、能力地图——回答"是什么"。
 
+[天枢 CVM 技术研究系列](cvm/README.md) · [探索机制与证据反馈](cvm/exploration.md) · [English](cvm/exploration.en.md) · [BibTeX](cvm/references.bib)
+
 与其他目录的区别：
 - `guides/` — 怎么做（步骤导向）；reference 是什么（信息导向）
 - `analysis/` — 针对单次事件；reference 持续有效、按需更新

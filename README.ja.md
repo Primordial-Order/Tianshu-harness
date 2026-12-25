@@ -109,6 +109,8 @@
 
 結論は正確です：増強は実際に観測可能ですが、境界があります（信念は分析／提案フェーズで強く効き、確認／実行フェーズで減衰する——これが次のイテレーションの正確な標的になりました）。**追加推論コストはゼロ**で、prompt 層の信念注入＋hook 層のランタイムインターセプトだけで、最安のオープンモデルに観測可能な行動改善を生み出しました。完全なデータとタスク別比較は [CVM 実証レポート](docs/CVM运行时对Agent模型的实证影响.md) を参照。
 
+[天枢 CVM 技術研究シリーズ](docs/reference/cvm/README.md)では、理論と5件のタスクを用いた比較実験を紹介します。第3回は[同点の順位が入れ替わる例](docs/reference/cvm/exploration.en.md)を追います。[4つのオフライン実験](docs/guides/cvm-exploration-lab.md)にはモデルのアカウントは不要です。
+
 ### 解法：認知仮想マシン（CVM）——退化を訓練由来にマッピングし、ランタイムでインターセプトする
 
 CVM はモデルを「より賢く」するのではなく、4 層の防御深度を提供します：
@@ -1184,12 +1186,9 @@ tianshu logs open desktop            # sidecar ログディレクトリを開く
 
 ## ライセンス
 
-本プロジェクトは [Apache License, Version 2.0](LICENSE) で公開されています。Copyright 2025-2026 Tianshu Contributors.
+ソースコードは [Apache License, Version 2.0](LICENSE) で公開されています。Copyright 2025-2026 Tianshu Contributors.
 
-**例外（ドキュメントライセンス）**：以下の理論・実証ドキュメントは [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.ja)（表示—非営利—改変禁止）を採用しており、Apache 2.0 は**適用されません**——著者名を表示した上での原文リンク転載は可能ですが、改変・抜粋編纂・盗用・商用利用は禁止されています：
-
-- [CVM：Transformer の共有退化から認知ランタイムへ](docs/reference/cvm-cognitive-runtime.md)
-- [CVM ランタイムとエコシステムが Agent モデルに与える実証的影響レポート](docs/CVM运行时对Agent模型的实证影响.md)
+[天枢 CVM 技術研究シリーズ](docs/reference/cvm/README.md)のクレジットは天枢 Tianshu Harness です。© 2026 Tianshu Contributors。シリーズの紹介、全3編の本文と独自の図表、英語版、実験の解説には [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.ja) が適用されます。実験のサンプルコードには明記された Apache-2.0 が適用されます。
 
 ## 謝辞
 

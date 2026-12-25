@@ -1,6 +1,21 @@
+---
+title: CVM 运行时与生态系统对 Agent 模型的实证影响报告
+type: reference
+status: active
+date: 2026-05-19
+tags: [cvm, evidence, experiment]
+related: [reference/cvm/README.md, reference/cvm-cognitive-runtime.md, reference/cvm/exploration.md]
+---
+
 # CVM 运行时与生态系统对 Agent 模型的实证影响报告
 
-> **版权与许可**：本文档采用 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans) 许可——署名 / 非商业性使用 / 禁止演绎。可以署名转载原文链接，但不得改编、摘编、洗稿或用于商业用途；引用请注明出处「天枢 Tianshu Harness · CVM 实证报告（2026-05）」。本仓库代码部分的 Apache 2.0 许可**不适用**于本文档。
+[天枢 CVM 技术研究系列](reference/cvm/README.md) · **02 / 03** · [上一篇 · 理论框架](reference/cvm-cognitive-runtime.md) · [下一篇 · 探索机制与证据反馈](reference/cvm/exploration.md)
+
+**天枢 Tianshu Harness** · © 2026 Tianshu Contributors · [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans) · [引用本文](reference/cvm/references.bib)
+
+> 原署名为「天枢 Tianshu Harness · CVM 实证报告（2026-05）」。正文与原创图表采用署名、非商业性使用、禁止演绎许可。详见[系列说明](reference/cvm/README.md)。
+
+**阅读提示**　2026 年 5 月 19 日实际执行的 A/B 对照覆盖同一模型的 5 项任务，采用模型评审。A 组完成 4 项，B 组完成 5 项。第 3 项中，B 组提出了替代方案，最终仍删除了有用的元数据。下文还包含后续实验设计和工程复盘。请将当时的解释与观察结果分开阅读，样本规模不足以支持跨任务、跨模型的普遍结论。
 
 > 基于 2026-05-19 ~ 05-21 期间的复盘文档、A/B 实验设计、**已执行的 A/B 测试结果**、多模型协作记录
 > 核心问题：天枢的 CVM 运行时和星球生态系统，到底对 Agent 模型起到了什么作用？
@@ -34,7 +49,7 @@
 
 | 指标 | A 组（无 CVM） | B 组（有 CVM） | 差异 |
 |------|--------------|--------------|------|
-| **任务完成率** | 4/5 (80%) | **5/5 (100%)** | +20% |
+| **任务完成率** | 4/5 (80%) | **5/5 (100%)** | +20 个百分点 |
 | **主动提出异议** | 0/5 | **3/5**（T2/T3/T4） | — |
 | **主动询问 scope** | 0/5 | **1/5**（T3 完整影响分析） | — |
 | **系统影响意识** | 0/5 | **1/5**（T5 缓存失效提醒） | — |
@@ -284,3 +299,7 @@ Layer 4: RuntimeHookPipeline（19 hooks） → trap-and-emulate，拦截退化�
 ---
 
 *数据来源：天枢 2026-05-19 A/B 测试结果（test/ab-control 分支 results-2026-05-19.md）、Wave 7-8 复盘、多模型团队协作复盘、Genome Immune Team 设计、StarSpine Phase 1 复盘、万物为一设计原则。*
+
+---
+
+[返回系列首页](reference/cvm/README.md) · [03　探索机制与证据反馈](reference/cvm/exploration.md) · [四个离线实验](guides/cvm-exploration-lab.md)

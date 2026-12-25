@@ -4,12 +4,16 @@ type: reference
 status: active
 date: 2026-09-17
 tags: [cvm, theory, anchor-collapse]
-related: [../CVM运行时对Agent模型的实证影响.md, observability-harness.md]
+related: [cvm/README.md, ../CVM运行时对Agent模型的实证影响.md, observability-harness.md]
 ---
 
 # 天枢 CVM：从 Transformer 共享退化到认知运行时
 
-> **版权与许可**：本文档（含 Cognitive Anchor Collapse、认知虚拟机、TaskContract/Evidence/Convergence 三道反锚点结构等概念体系与实验设计）采用 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans) 许可——署名 / 非商业性使用 / 禁止演绎。可以署名转载原文链接，但不得改编、摘编、洗稿或用于商业用途；学术引用请注明出处「天枢 Tianshu Harness · CVM 理念文档 v0.1（2026-09）」。本仓库代码部分的 Apache 2.0 许可**不适用**于本文档。
+[天枢 CVM 技术研究系列](cvm/README.md) · **01 / 03** · [下一篇 · 五项任务对照](../CVM运行时对Agent模型的实证影响.md)
+
+**天枢 Tianshu Harness** · © 2026 Tianshu Contributors · [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans) · [引用本文](cvm/references.bib)
+
+> 原署名为「天枢 Tianshu Harness · CVM 理念文档 v0.1（2026-09）」。正文与原创图表采用署名、非商业性使用、禁止演绎许可。[系列说明](cvm/README.md)列出了全文和示例代码各自的许可范围。
 
 > 核心理念文档 · v0.1 —— 理论框架 / 实证整理 / 后续研究基线。
 > **模型提供认知能力，CVM 提供认知执行语义。LLM provides cognition. CVM provides execution semantics.**
@@ -426,3 +430,7 @@ Compute
 ---
 
 > **文档说明**：本文为 Tianshu Harness CVM 核心理念的理论框架与实证整理稿，用于后续白皮书、研究报告、README 与公开演讲材料的统一母稿。文中的"Cognitive Anchor Collapse"等术语用于描述天枢长期多模型 Agent 实验中观察到的运行时退化现象；其跨模型普适性仍需要通过后续真实模型基准和反事实实验继续验证。版本：v0.1。
+
+---
+
+[返回系列首页](cvm/README.md) · [02　实证研究](../CVM运行时对Agent模型的实证影响.md) · [03　探索机制与证据反馈](cvm/exploration.md)

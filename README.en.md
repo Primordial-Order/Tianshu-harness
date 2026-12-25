@@ -232,6 +232,8 @@ Outer loop · runtime supervision  observe → measure → evaluate → gate →
 
 Eight design principles and the open research questions: [CVM: From Shared Transformer Degradation to a Cognitive Runtime](docs/reference/cvm-cognitive-runtime.md). System layering: [Architecture Overview](docs/architecture-overview.md).
 
+[Tianshu CVM Research](docs/reference/cvm/README.md#english) brings together the theory, a five-task pilot and a [walkthrough of a tie-breaking bug](docs/reference/cvm/exploration.en.md). Run [four offline experiments](docs/guides/cvm-exploration-lab.md) without a model account.
+
 <a id="evidence"></a>
 ## Evidence
 
@@ -404,8 +406,7 @@ Full rules: [Sandbox & Permissions Guide](docs/user-guide-sandbox-permissions.md
 
 **Philosophy & architecture**
 
-- [CVM cognitive runtime](docs/reference/cvm-cognitive-runtime.md): Anchor Collapse, two loops, eight principles
-- [CVM empirical report](docs/CVM运行时对Agent模型的实证影响.md): A/B data, task by task
+- [Tianshu CVM Research](docs/reference/cvm/README.md#english) · [Theory](docs/reference/cvm-cognitive-runtime.md) · [Pilot study](docs/CVM运行时对Agent模型的实证影响.md) · [Exploration and evidence](docs/reference/cvm/exploration.en.md)
 - [Observability harness](docs/reference/observability-harness.md): real-session data and recompute commands
 - [Architecture overview](docs/architecture-overview.md): layering and module responsibilities
 - [Engineering metrics](docs/engineering-metrics.md): scale, tests, milestones
@@ -462,10 +463,7 @@ This repository is the sync projection of the development repo; the desktop app 
 
 Code in this repository is licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2025-2026 Tianshu Contributors.
 
-**Documentation exception**: the following theoretical and empirical documents are licensed under [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) and are **not** covered by Apache 2.0 — you may share links with attribution, but may not adapt, excerpt, or use them commercially:
-
-- [CVM: From Shared Transformer Degradation to a Cognitive Runtime](docs/reference/cvm-cognitive-runtime.md)
-- [Empirical Impact of the CVM Runtime and Ecosystem on Agent Models](docs/CVM运行时对Agent模型的实证影响.md)
+[Tianshu CVM Research](docs/reference/cvm/README.md#english) is credited to Tianshu Harness. © 2026 Tianshu Contributors. The series introduction, three articles, original diagrams, English edition and lab prose use [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/). The marked JavaScript examples use Apache-2.0.
 
 ### Acknowledgments
 

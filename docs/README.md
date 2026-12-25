@@ -26,8 +26,7 @@
 
 | 文档 · Document | 中文说明 | English Summary |
 |---|---|---|
-| [CVM 认知虚拟机理念](reference/cvm-cognitive-runtime.md) | 为何 Agent 需要一层认知运行时：从工具调用器到可观测、可纠偏的认知控制流（CC BY-NC-ND 4.0） | Why coding agents need a Cognitive Virtual Machine (CVM): from raw tool loops to observable, self-correcting cognitive control flow |
-| [CVM 运行时实证影响](CVM运行时对Agent模型的实证影响.md) | 7 组真实工程故障的 A/B 实证对比：验证债务、空洞完成、探索螺旋与伪绿灯的运行时拦截证据（CC BY-NC-ND 4.0） | Empirical A/B evaluation across 7 real-world failure modes: verification debt, hollow completion, exploration spirals, and false greens |
+| [天枢 CVM 技术研究系列 · Tianshu CVM Research](reference/cvm/README.md) | [理论框架](reference/cvm-cognitive-runtime.md) · [五项任务的 A/B 试验](CVM运行时对Agent模型的实证影响.md) · [探索机制与证据反馈](reference/cvm/exploration.md) | [Series overview](reference/cvm/README.md#english) · [Exploration and evidence](reference/cvm/exploration.en.md) · [Four offline experiments](guides/cvm-exploration-lab.md) |
 | [指标观测与真实数据](reference/observability-harness.md) | 真实工程会话前缀缓存命中率（95–99%，主样本 99.6%）、成本节省账单与复算脚本 | Real production session telemetry: 95–99% prefix-cache hit rates (99.6% primary sample), cost savings breakdown, and verification scripts |
 | [架构总览](architecture-overview.md) | 六层运行时架构、Agent Loop、75 个 RuntimeHook 模块、Prompt Engine 冻结前缀与 16 星域装配 | Six-layer runtime architecture, Agent Loop, 75 RuntimeHook modules, Prompt Engine frozen prefix, and 16 Star Domains |
 | [工程质量指标](engineering-metrics.md) | 源码与测试约 1:1 规模快照（21,500+ 静态测试用例）、迭代里程碑与复现命令（中英双语） | Bilingual engineering metrics (~1:1 test-to-source ratio, 21,500+ static test cases), growth milestones, and reproduction commands |

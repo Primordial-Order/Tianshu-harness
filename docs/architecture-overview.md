@@ -165,6 +165,7 @@ WorkerProfile + WorkOrder → 独立无头会话；按任务类型自适应路�
 
 ## 相关文档
 
+- [天枢 CVM 技术研究系列](reference/cvm/README.md) · [探索机制与证据反馈](reference/cvm/exploration.md) · [四个离线实验](guides/cvm-exploration-lab.md)
 - [`AGENTS.md`](../AGENTS.md) — Agent 导航、运行时数据、缓存排查、安全闸门
 - [`CLAUDE.md`](../CLAUDE.md) — 构建约定与 Known Constraints
 - [`star.md`](../star.md) — 星图叙事

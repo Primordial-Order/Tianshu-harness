@@ -223,6 +223,8 @@ CVM 不改权重，也不把模型变成确定性程序，而是在概率认知�
 
 八条设计原则和开放的研究问题见 [CVM：从 Transformer 共享退化到认知运行时](docs/reference/cvm-cognitive-runtime.md)，系统分层见 [架构总览](docs/architecture-overview.md)。
 
+从[天枢 CVM 技术研究系列](docs/reference/cvm/README.md)读起。第三篇[探索机制与证据反馈](docs/reference/cvm/exploration.md)用排行榜的同分次序说明，一条通过的测试为什么仍可能漏掉缺陷。可用[四个离线实验](docs/guides/cvm-exploration-lab.md)验证，无需模型账号。
+
 ## 实证
 
 ### 缓存：上下文越长，命中越稳
@@ -352,8 +354,7 @@ CVM 不改权重，也不把模型变成确定性程序，而是在概率认知�
 
 **理念与架构**
 
-- [CVM 认知运行时](docs/reference/cvm-cognitive-runtime.md)：Anchor Collapse、两个控制环、八条原则
-- [CVM 实证报告](docs/CVM运行时对Agent模型的实证影响.md)：A/B 数据与逐任务对比
+- [天枢 CVM 技术研究系列](docs/reference/cvm/README.md) · [理论框架](docs/reference/cvm-cognitive-runtime.md) · [实证报告](docs/CVM运行时对Agent模型的实证影响.md) · [探索机制](docs/reference/cvm/exploration.md)
 - [指标观测 harness](docs/reference/observability-harness.md)：真实会话数据与复算命令
 - [架构总览](docs/architecture-overview.md)：系统分层与模块职责
 - [工程质量指标](docs/engineering-metrics.md)：规模、测试、里程碑
@@ -405,10 +406,7 @@ node dist/cli/entry.js
 
 代码采用 [Apache License 2.0](LICENSE)。Copyright 2025-2026 Tianshu Contributors.
 
-以下两篇理论与实证文档例外，采用 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans)：可以署名转载原文链接，不得改编、摘编或商用。
-
-- [CVM：从 Transformer 共享退化到认知运行时](docs/reference/cvm-cognitive-runtime.md)
-- [CVM 运行时与生态系统对 Agent 模型的实证影响报告](docs/CVM运行时对Agent模型的实证影响.md)
+[天枢 CVM 技术研究系列](docs/reference/cvm/README.md)署名为天枢 Tianshu Harness，© 2026 Tianshu Contributors。系列导读、三篇文章的正文与原创图表、英文版和实验说明采用 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans)。标有 `Apache-2.0` 的实验代码沿用代码许可。
 
 ### 致谢
 

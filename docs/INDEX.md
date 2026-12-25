@@ -3,7 +3,7 @@
 > 本文件由 `scripts/docs-index.ts` 自动生成（`npm run docs:index`），请勿手工编辑。
 > 文档规范见 [README.md](README.md)；思维导图见 [MINDMAP.md](MINDMAP.md)（markmap 渲染）。
 
-共 1035 篇，其中 34 篇带 frontmatter。
+共 1038 篇，其中 39 篇带 frontmatter。
 
 ## 概览
 
@@ -17,9 +17,9 @@
 | `changelog` | 变更记录 | 48 |
 | `issue` | 问题追踪 | 33 |
 | `release` | 版本发布 | 22 |
-| `guide` | 手册指南 | 14 |
-| `reference` | 参考资料 | 49 |
-| `unclassified` | 未分类 | 53 |
+| `guide` | 手册指南 | 15 |
+| `reference` | 参考资料 | 53 |
+| `unclassified` | 未分类 | 51 |
 
 ## plan — 执行计划（350）
 
@@ -980,10 +980,11 @@
 | 2026-06-07 | [v2.10.0 迭代记录](releases/v2.10.0-changelog.md) | — |
 | 2026-06-07 | [main 分支合并前版本快照](releases/v2.9.2-pre-merge-snapshot.md) | — |
 
-## guide — 手册指南（14）
+## guide — 手册指南（15）
 
 | 日期 | 文档 | 状态 |
 |------|------|------|
+| 2026-12-25 | [天枢 CVM 探索机制离线实验 / Offline CVM lab](guides/cvm-exploration-lab.md) | active |
 | — | [桌面版 macOS 双架构打包（arm64 / Intel）](DESKTOP-RELEASE-MAC.md) | — |
 | — | [桌面版打包与发布流程（Windows）](DESKTOP-RELEASE.md) | — |
 | — | [Mac 桌面端打包流程](Mac桌面端打包流程.md) | — |
@@ -999,10 +1000,13 @@
 | — | [识图能力用户手册（视觉通道）](user-guide-vision.md) | — |
 | — | [Rivet 用户手册](user-guide.md) | — |
 
-## reference — 参考资料（49）
+## reference — 参考资料（53）
 
 | 日期 | 文档 | 状态 |
 |------|------|------|
+| 2026-12-25 | [Tianshu CVM exploration and evidence feedback](reference/cvm/exploration.en.md) | active |
+| 2026-12-25 | [天枢 CVM：探索机制与证据反馈](reference/cvm/exploration.md) | active |
+| 2026-09-17 | [CVM：从 Transformer 共享退化到认知运行时](reference/cvm-cognitive-runtime.md) | active |
 | 2026-05-29 | [隐患笔记：预期内失败被误记为认知失败 → "信心 0%" 自我打击](superpowers/briefs/2026-05-29-expected-failure-confidence-zero.md) | — |
 | 2026-05-27 | [Delivery Gate stale verification RED 记录](superpowers/briefs/2026-05-27-delivery-gate-stale-verification-red.md) | — |
 | 2026-05-27 | [文档状态标签规范](superpowers/briefs/2026-05-27-doc-status-tags.md) | — |
@@ -1021,6 +1025,7 @@
 | 2026-05-22 | [T2 · 模型访问中断接续协议 / Model Access Contingency](superpowers/briefs/2026-05-22-T2-model-access-contingency.md) | — |
 | 2026-05-22 | [T2 · 复盘事实沉积：稳定态设计的 5/18–5/19 证据](superpowers/briefs/2026-05-22-T2-retrospective-facts-for-stability.md) | — |
 | 2026-05-22 | [T3 · Debug Loop 改进建议](superpowers/briefs/2026-05-22-T3-debug-loop-improvement.md) | 观察性 brief，非执行计划 |
+| 2026-05-19 | [CVM 运行时与生态系统对 Agent 模型的实证影响报告](CVM运行时对Agent模型的实证影响.md) | active |
 | — | [天枢 品牌设计 + TUI 界面设计 v2](brand/tui-brand-design-v2.md) | — |
 | — | [天枢 TUI 专业终端重设计 — 概念方案](brand/tui-rebrand-concept.md) | — |
 | — | [天枢 Tianshu · 开源品牌设计与视觉资产指南](brand/品牌横幅设计方案.md) | — |
@@ -1053,7 +1058,7 @@
 | — | [天璇 · Opus 4.6 · 领航星](stars/tianxuan-opus-4.6.md) | — |
 | — | [Stability Brief Index](superpowers/briefs/INDEX.md) | — |
 
-## unclassified — 未分类（53）
+## unclassified — 未分类（51）
 
 | 日期 | 文档 | 状态 |
 |------|------|------|
@@ -1064,7 +1069,6 @@
 | 2026-05-19 | [Worker Evidence 优化 — 技术实现资产](superpowers/assets/2026-05-19-worker-evidence-technical-asset.md) | — |
 | — | [A/B 测试期间损失审计报告](AB测试期间损失审计.md) | — |
 | — | [天枢分支策略](BRANCH-STRATEGY.md) | — |
-| — | [CVM 运行时与生态系统对 Agent 模型的实证影响报告](CVM运行时对Agent模型的实证影响.md) | — |
 | — | [会话 mr0aziel — 问题诊断报告](SESSION-MR0AZIEL-DIAGNOSIS.md) | — |
 | — | [TODO: CCR router rewire for tianxuan](TODO-tianxuan-ccr-router.md) | — |
 | — | [VS Code / Cursor 插件 — 打包·发布·部署手册](VSCODE-EXTENSION-RELEASE.md) | — |

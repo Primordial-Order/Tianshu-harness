@@ -109,6 +109,8 @@
 
 결론은 정확합니다: 증강은 실제로 관측 가능하지만 경계가 있습니다（신념은 분석/제안 단계에서 강하게 작용하고, 확인/실행 단계에서는 감쇠합니다——이것이 다음 반복의 정확한 표적이 되었습니다）. **추가 추론 비용은 제로**로, prompt 계층의 신념 주입 + hook 계층의 런타임 인터셉트만으로 가장 저렴한 오픈 모델에 관측 가능한 행동 개선을 만들어냈습니다. 전체 데이터와 작업별 비교는 [CVM 실증 리포트](docs/CVM运行时对Agent模型的实证影响.md)를 참조하세요.
 
+[天枢 CVM 기술 연구 시리즈](docs/reference/cvm/README.md)에서 이론과 다섯 가지 과제의 비교 실험을 살펴보세요. 3편은 [동점자 순서가 바뀌는 사례](docs/reference/cvm/exploration.en.md)를 다룹니다. [네 가지 오프라인 실험](docs/guides/cvm-exploration-lab.md)은 모델 계정 없이 실행할 수 있습니다.
+
 ### 해법: 인지 가상 머신（CVM）——퇴화를 훈련 기원에 매핑하고 런타임에서 차단
 
 CVM은 모델을「더 똑똑하게」만드는 것이 아니라 4계층 방어 깊이를 제공합니다:
@@ -1188,9 +1190,9 @@ tianshu logs open desktop            # sidecar 로그 디렉터리 열기（GUI�
 
 ## 라이선스
 
-본 프로젝트는 [Apache License, Version 2.0](LICENSE) 오픈소스 라이선스로 배포됩니다. Copyright 2025-2026 Tianshu Contributors.
+소스 코드는 [Apache License, Version 2.0](LICENSE)으로 배포됩니다. Copyright 2025-2026 Tianshu Contributors.
 
-- **논문 및 학술 원고 예외**: [`docs/reference/cvm-cognitive-runtime.md`](docs/reference/cvm-cognitive-runtime.md)와 [`docs/CVM运行时对Agent模型的实证影响.md`](docs/CVM运行时对Agent模型的实证影响.md)는 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/)（저작자표시-비영리-변경금지）라이선스를 따릅니다——원저작자 및 출처 표기 하에 전문 비영리 재배포가 허용되며, 상업적 이용 및 개작은 금지됩니다（코드 구현은 여전히 Apache-2.0을 따름）.
+[天枢 CVM 기술 연구 시리즈](docs/reference/cvm/README.md)의 출처는 天枢 Tianshu Harness입니다. © 2026 Tianshu Contributors. 시리즈 소개, 세 편의 본문과 자체 제작 도표, 영문판 및 실험 설명에는 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.ko)이 적용됩니다. 실험 예제 코드에는 명시된 Apache-2.0이 적용됩니다.
 
 ## 감사의 말
 

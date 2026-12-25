@@ -1,7 +1,7 @@
 {
   "generator": "scripts/docs-index.ts",
   "spec": "docs/README.md",
-  "count": 1034,
+  "count": 1038,
   "docs": [
     {
       "path": "docs/3.0/D1-3-cascade-tier-speculation.md",
@@ -91,14 +91,22 @@
     {
       "path": "docs/CVM运行时对Agent模型的实证影响.md",
       "title": "CVM 运行时与生态系统对 Agent 模型的实证影响报告",
-      "type": "unclassified",
-      "typeSource": "inferred",
-      "status": null,
-      "statusSource": "none",
-      "date": null,
-      "related": [],
+      "type": "reference",
+      "typeSource": "frontmatter",
+      "status": "active",
+      "statusSource": "frontmatter",
+      "date": "2026-05-19",
+      "related": [
+        "reference/cvm/README.md",
+        "reference/cvm-cognitive-runtime.md",
+        "reference/cvm/exploration.md"
+      ],
       "supersedes": null,
-      "tags": []
+      "tags": [
+        "cvm",
+        "evidence",
+        "experiment"
+      ]
     },
     {
       "path": "docs/DESKTOP-RELEASE-MAC.md",
@@ -2606,6 +2614,25 @@
       "tags": []
     },
     {
+      "path": "docs/guides/cvm-exploration-lab.md",
+      "title": "天枢 CVM 探索机制离线实验 / Offline CVM lab",
+      "type": "guide",
+      "typeSource": "frontmatter",
+      "status": "active",
+      "statusSource": "frontmatter",
+      "date": "2026-12-25",
+      "related": [
+        "../reference/cvm/exploration.md",
+        "../reference/cvm/exploration.en.md"
+      ],
+      "supersedes": null,
+      "tags": [
+        "cvm",
+        "examples",
+        "testing"
+      ]
+    },
+    {
       "path": "docs/handoff-goal-interrupt-issue.md",
       "title": "Goal 中断问题交接文档",
       "type": "unclassified",
@@ -3182,6 +3209,72 @@
       "related": [],
       "supersedes": null,
       "tags": []
+    },
+    {
+      "path": "docs/reference/cvm-cognitive-runtime.md",
+      "title": "CVM：从 Transformer 共享退化到认知运行时",
+      "type": "reference",
+      "typeSource": "frontmatter",
+      "status": "active",
+      "statusSource": "frontmatter",
+      "date": "2026-09-17",
+      "related": [
+        "cvm/README.md",
+        "../CVM运行时对Agent模型的实证影响.md",
+        "observability-harness.md"
+      ],
+      "supersedes": null,
+      "tags": [
+        "cvm",
+        "theory",
+        "anchor-collapse"
+      ]
+    },
+    {
+      "path": "docs/reference/cvm/exploration.en.md",
+      "title": "Tianshu CVM exploration and evidence feedback",
+      "type": "reference",
+      "typeSource": "frontmatter",
+      "status": "active",
+      "statusSource": "frontmatter",
+      "date": "2026-12-25",
+      "related": [
+        "README.md",
+        "exploration.md",
+        "../cvm-cognitive-runtime.md",
+        "../../CVM运行时对Agent模型的实证影响.md",
+        "../../guides/cvm-exploration-lab.md"
+      ],
+      "supersedes": null,
+      "tags": [
+        "cvm",
+        "runtime",
+        "evidence",
+        "exploration"
+      ]
+    },
+    {
+      "path": "docs/reference/cvm/exploration.md",
+      "title": "天枢 CVM：探索机制与证据反馈",
+      "type": "reference",
+      "typeSource": "frontmatter",
+      "status": "active",
+      "statusSource": "frontmatter",
+      "date": "2026-12-25",
+      "related": [
+        "README.md",
+        "exploration.en.md",
+        "../cvm-cognitive-runtime.md",
+        "../../CVM运行时对Agent模型的实证影响.md",
+        "../../guides/cvm-exploration-lab.md"
+      ],
+      "supersedes": null,
+      "tags": [
+        "cvm",
+        "runtime",
+        "evidence",
+        "exploration"
+      ]
     },
     {
       "path": "docs/releases/v2.10.0-changelog.md",
