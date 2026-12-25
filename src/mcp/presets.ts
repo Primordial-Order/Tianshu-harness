@@ -279,6 +279,31 @@ export const MCP_PRESETS: McpPreset[] = [
     docsUrl: 'https://github.com/healthvietnam/healthvietnam.com',
     optIn: true,
   },
+  {
+    id: 'magic-hour',
+    name: 'Magic Hour',
+    description:
+      '生成与编辑视频、图片和音频：文/图生视频、换脸、对口型、视频翻译配音。启用后素材会发送到 Magic Hour，生成会消耗账户积分。',
+    category: 'productivity',
+    transport: 'streamableHttp',
+    url: 'https://mcp.magichour.ai/',
+    requiredHeaders: [
+      {
+        key: 'Authorization',
+        label: 'Magic Hour API Key',
+        placeholder: 'mhk_live_…',
+        valuePrefix: 'Bearer ',
+        help: '在 magichour.ai/developer 创建 API Key。Key 只存入本机 config.json。',
+        obtainUrl: 'https://magichour.ai/developer',
+        obtainLabel: '创建 API Key',
+      },
+    ],
+    expectedTools: ['generate_image', 'create_video_from_image', 'swap_face_in_video', 'translate_video'],
+    author: { name: 'Magic Hour', url: 'https://magichour.ai' },
+    repoUrl: 'https://github.com/magichourhq/magic-hour-mcp',
+    docsUrl: 'https://magichour.ai/mcp',
+    optIn: true,
+  },
 ]
 
 /** Look up a preset by id. */
