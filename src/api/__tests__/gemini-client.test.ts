@@ -266,6 +266,32 @@ describe('GeminiClient request mapping', () => {
     assert.deepEqual(built.generationConfig.thinkingConfig, { thinkingBudget: 0 })
   })
 
+  it('maps Gemini 4 and Helium efforts to supported thinking levels without a numeric budget', () => {
+    for (const [model, lowest, highest] of [
+      ['gemini-4-neon', 'LOW', 'XHIGH'], ['models/gemini-4-carbon', 'LOW', 'HIGH'],
+      ['gemini-4-hydrogen', 'LOW', 'XHIGH'], ['gemini-helium', 'MINIMAL', 'XHIGH'],
+    ]) {
+      const client = makeClient({ model })
+      const thinking = (reasoning_effort: 'max' | 'off' | 'medium') =>
+        client.buildRequestBodyForTest(body({ model, reasoning_effort })).generationConfig.thinkingConfig
+      assert.deepEqual(thinking('max'), { thinkingLevel: highest, includeThoughts: true })
+      assert.deepEqual(thinking('off'), { thinkingLevel: lowest, includeThoughts: false })
+      assert.deepEqual(thinking('medium'), { thinkingLevel: 'MEDIUM', includeThoughts: true })
+      const disabled = makeClient({ model, thinking: 'disabled' })
+      assert.deepEqual(disabled.buildRequestBodyForTest(body({ model })).generationConfig.thinkingConfig,
+        { thinkingLevel: lowest, includeThoughts: false })
+    }
+  })
+
+  it('does not restore an obsolete numeric thinking budget on a level-only model', () => {
+    const client = makeClient({ model: 'gemini-helium' })
+    client.restoreExecutionOptions({ thinking: { thinkingBudget: 4096 } })
+    const build = () => client.buildRequestBodyForTest(body({ model: 'gemini-helium' })).generationConfig.thinkingConfig
+    assert.deepEqual(build(), { includeThoughts: true })
+    client.restoreExecutionOptions({ thinking: { thinkingLevel: 'HIGH', includeThoughts: true } })
+    assert.deepEqual(build(), { thinkingLevel: 'HIGH', includeThoughts: true })
+  })
+
   it('requests thoughts and a budget when thinking is on', () => {
     const client = makeClient()
     const built = client.buildRequestBodyForTest(body({

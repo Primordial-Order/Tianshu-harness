@@ -227,7 +227,8 @@ describe('config permissions schema', () => {
     const parsed = configSchema.parse(DEFAULT_CONFIG)
 
     assert.deepEqual(parsed.provider.providers.codex?.auth, { type: 'oauth', provider: 'codex' })
-    assert.equal(parsed.provider.providers.codex?.models[0]?.id, 'gpt-6.1-sol')
+    assert.equal(parsed.provider.providers.codex?.models[0]?.id, 'gpt-6.2-sol')
+    assert.equal(parsed.provider.providers.codex?.models[0]?.contextWindow, 500_000)
   })
 
   it('keeps DEFAULT_CONFIG default provider and model specs valid', () => {

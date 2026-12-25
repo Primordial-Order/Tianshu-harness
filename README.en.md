@@ -344,14 +344,15 @@ Built-in presets cover 25 providers. Switch anytime in-session with `/model`; an
 |----------|-------------|----------------|
 | DeepSeek | API key | `deepseek-flash` (1M ctx, DeepSeek-V4.1-Flash, native multimodal vision), `deepseek-v4-pro` (1M ctx, flagship reasoning) |
 | DeepSeek Spark (Pro only) | API key | `deepseek-v4-flash` (lightweight reasoning + anchored cache channel) |
-| Claude | API key (via `cc-switch` proxy) | `claude-opus-4-8`, `claude-sonnet-4-5` |
-| GLM (Zhipu) | API key | `glm-5.3` (1M ctx), `glm-5.3-flash` (vision), `glm-5.2` (vision) |
-| Codex (GPT) | OAuth PKCE (ChatGPT subscription) | `gpt-6.1-sol` (default, 1.05M ctx, vision), `gpt-5.6-sol` |
-| Grok (xAI) | API key | `grok-4.6` (500K ctx, vision, reasoning effort `low`/`medium`/`high`/`xhigh`) |
-| MiniMax | API key | `MiniMax-M3` (1M ctx, vision), `MiniMax-M2.7` |
-| MiMo | API key | `mimo-v2.6-pro` / `mimo-v2.6-flash` (1M ctx, full multimodal vision), `mimo-v2.5-pro` |
-| Kimi Code | API key | `k3` (1M ctx, vision), `k3-256k`, `kimi-for-coding`, `kimi-for-coding-highspeed` |
-| Gemini (Google) | API key (native protocol) | `gemini-3.8-flash` (1M ctx), `gemini-3.5-flash`, `gemini-3.1-pro-preview` |
+| Claude (Anthropic) | API key | `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2` |
+| OpenAI | API key | `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.1-terra`, `gpt-6-luna` |
+| GLM (Zhipu) | API key | `glm-5.4`, `glm-5.3-flash`, `glm-5.3`, `glm-5.2` |
+| Codex (GPT) | OAuth PKCE (ChatGPT subscription) | `gpt-6.2-sol` (500K), `gpt-6.3-astra` (272K), `gpt-6.1-sol` (500K) |
+| Grok (xAI) | API key | `grok-4.7`, `grok-4.6` (500K) |
+| MiniMax | API key | `MiniMax-M3.1-Flash`, `MiniMax-M4`, `MiniMax-M4-Highspeed`, `MiniMax-M3` |
+| MiMo | API key | `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed` |
+| Kimi Code | API key | `k3.1-pro`, `k3.1-pro-highspeed`, `k3.2-flash`, `k3`, `k3-256k` |
+| Gemini (Google) | API key (native protocol) | `gemini-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash` |
 
 Presets also ship for Volcengine Ark / Agent Plan, Alibaba Cloud DashScope, StepFun, OpenAI, LongCat, Agnes AI, SiliconFlow, OpenRouter, and OpenCode Go (25 in total). Vision bridges, text-to-image slots, and sub-agent model routing: [Provider Config Guide](docs/user-guide-provider-config.md) · [Vision Guide](docs/user-guide-vision.md).
 

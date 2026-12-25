@@ -726,14 +726,15 @@ OpenAI 형식의 텍스트→이미지 엔드포인트（SiliconFlow, OpenAI Ima
 |--------|----------|----------|
 | DeepSeek | API key | deepseek-flash（1M ctx, DeepSeek-V4.1-Flash, 비전）, deepseek-v4-pro（1M ctx, DeepSeek-V4-Pro-0813） |
 | DeepSeek Spark（Pro 전용） | API key（`DEEPSEEK_SPARK_API_KEY`） | deepseek-v4-flash（경량 추론 + 앵커 캐시 채널） |
-| Claude | API key（`cc-switch` 프록시 경유） | claude-opus-4-8, claude-sonnet-4-5 |
-| GLM（지푸） | API key | glm-5.3 (1M ctx), glm-5.3-flash（비전）, glm-5.2 |
-| Codex (GPT-6.1 / 5.6) | OAuth PKCE（ChatGPT 구독） | gpt-6.1-sol（기본）, gpt-5.6-sol |
-| Grok (xAI) | API key（`XAI_API_KEY`） | grok-4.6（500K ctx, 비전, 추론 effort low/medium/high/xhigh） |
-| MiniMax | API key | MiniMax-M3（비전）, MiniMax-M2.7 |
-| MiMo | API key | mimo-v2.6-pro / mimo-v2.6-flash（1M ctx, 멀티모달 비전）, mimo-v2.5-pro, mimo-v2.5（2026-10-21 공식 종료） |
-| Gemini (Google) | API key（`GEMINI_API_KEY`） | gemini-3.8-flash（1M ctx）, gemini-3.5-flash, gemini-3.1-pro-preview |
-| Kimi Code | API key | k3（1M ctx, 비전）, k3-256k, kimi-for-coding |
+| Claude (Anthropic) | API key | `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2` |
+| OpenAI | API key | `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.1-terra`, `gpt-6-luna` |
+| GLM（지푸） | API key | `glm-5.4`, `glm-5.3-flash`, `glm-5.3`, `glm-5.2` |
+| Codex (GPT) | OAuth PKCE（ChatGPT 구독） | `gpt-6.2-sol` (500K), `gpt-6.3-astra` (272K), `gpt-6.1-sol` (500K) |
+| Grok (xAI) | API key（`XAI_API_KEY`） | `grok-4.7`, `grok-4.6` (500K) |
+| MiniMax | API key | `MiniMax-M3.1-Flash`, `MiniMax-M4`, `MiniMax-M4-Highspeed`, `MiniMax-M3` |
+| MiMo | API key | `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed` |
+| Gemini (Google) | API key（`GEMINI_API_KEY`） | `gemini-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash` |
+| Kimi Code | API key | `k3.1-pro`, `k3.1-pro-highspeed`, `k3.2-flash`, `k3`, `k3-256k` |
 
 세션 안에서 `/model <name>`으로 언제든 제공자를 전환할 수 있습니다.
 

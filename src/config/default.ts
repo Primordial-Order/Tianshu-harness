@@ -9,14 +9,14 @@ export const DEFAULT_CONFIG: Config = {
     default: 'deepseek',
     providers: {
       deepseek: cloneProviderPreset('deepseek'),
-      // Kimi Code 订阅端点（api.kimi.com/coding/v1 + KIMI_API_KEY + k3）——
+      // Kimi Code 订阅端点（api.kimi.com/coding/v1 + KIMI_API_KEY）——
       // 与预设 kimi 同源，避免「预设卡」与「内置供应商」两套端点/模型 id 漂移。
       kimi: cloneProviderPreset('kimi'),
       glm: cloneProviderPreset('glm'),
       claude: {
         name: 'claude',
         apiKeyEnv: 'CLAUDE_API_KEY',
-        // Anthropic 无原生 OpenAI 兼容端点；需自行部署代理（如 litellm/openrouter）并替换此 URL。
+        // Anthropic 的 OpenAI 兼容层。cc-switch 等代理单独配置模型 ID。
         baseUrl: 'https://api.anthropic.com/v1',
         protocol: 'openai' as const,
         capabilities: {
@@ -54,6 +54,12 @@ export const DEFAULT_CONFIG: Config = {
             maxTokens: 128000,
             reasoningEffort: 'max',
           },
+          // https://platform.claude.com/docs/en/api/openai-sdk
+          // The compatibility endpoint ignores reasoning_effort.
+          ...['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2'].map(id => ({
+            id, contextWindow: 1_000_000, maxTokens: 128_000, supportsVision: true,
+            capabilities: { thinkingBlock: 'none' as const, effortFormat: 'none' as const },
+          })),
         ],
         unsupported: [],
       },

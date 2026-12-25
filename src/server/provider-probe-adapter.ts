@@ -1,4 +1,5 @@
 import type { EndpointRequestOptions } from '../tools/net/endpoint-request.js'
+import { modelAliasesForProvider } from '../api/model-aliases.js'
 /**
  * provider-probe-adapter — 桌面 sidecar 探测契约层。
  *
@@ -123,7 +124,7 @@ export async function probeForTestKey(opts: EndpointRequestOptions & {
     return mapError(report)
   }
   const models = report.models
-  const matched = matchModelIds(models, aliasTableWithProbeInfos(report.modelInfos))
+  const matched = matchModelIds(models, aliasTableWithProbeInfos(report.modelInfos, opts.providerName))
   const { models: descriptors, notes } = toModelDescriptors(matched)
   if (notes.length > 0) {
     // 低置信/未知模型的 notes 仅供诊断；契约字段不带 notes，避免前端消费负担。
@@ -143,11 +144,11 @@ export async function probeForTestKey(opts: EndpointRequestOptions & {
  * 这些行的 metadata 是相似模型推断值而非精确条目，调用方应提示用户复核——提醒
  * 而非拦截，落库语义与精确命中一致。
  */
-export function matchModelDefaults(ids: string[]): {
+export function matchModelDefaults(ids: string[], providerName?: string): {
   descriptors: Array<Partial<ModelConfig> & { id: string }>
   inferredIds: string[]
 } {
-  const results = matchModelIds(ids)
+  const results = matchModelIds(ids, modelAliasesForProvider(providerName))
   const { models } = toModelDescriptors(results)
   const inferredIds = results.filter((r) => r.tier === 'fuzzy' && r.entry).map((r) => r.rawId)
   return { descriptors: models, inferredIds }

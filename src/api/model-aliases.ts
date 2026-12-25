@@ -1,5 +1,5 @@
 import type { ModelConfig } from '../config/schema.js'
-import { PROVIDER_PRESETS, providerPresetKeys } from '../config/provider-presets.js'
+import { PROVIDER_PRESETS, isProviderPresetKey, providerPresetKeys } from '../config/provider-presets.js'
 
 /**
  * Model alias table — the metadata backfill source for probe-fetched model
@@ -99,7 +99,11 @@ function buildAliasTable(): ModelAliasEntry[] {
   // the first (official, pricing-complete) metadata. Duplicate entries made
   // the later aliases unreachable at L1 and left the table ambiguous.
   const byCanonical = new Map<string, ModelAliasEntry>()
-  for (const key of providerPresetKeys) {
+  // Subscription gateways share IDs with direct providers and have their own
+  // limits. Keep their relative order when only gateways carry a legacy ID.
+  const gateway = (key: string) => key.startsWith('opencode-go') || key.startsWith('volc-plan')
+  const ordered = [...providerPresetKeys].sort((a, b) => Number(gateway(a)) - Number(gateway(b)))
+  for (const key of ordered) {
     for (const model of PROVIDER_PRESETS[key].provider.models) {
       const { id, ...metadata } = model
       const existing = byCanonical.get(id)
@@ -125,6 +129,22 @@ function buildAliasTable(): ModelAliasEntry[] {
 }
 
 export const MODEL_ALIAS_TABLE: readonly ModelAliasEntry[] = buildAliasTable()
+
+/** Match a preset's exact IDs before global aliases. An OAuth window, gateway
+ *  output ceiling or subscription price belongs to that endpoint alone. */
+export function modelAliasesForProvider(
+  providerName: string | undefined,
+  base: readonly ModelAliasEntry[] = MODEL_ALIAS_TABLE,
+): readonly ModelAliasEntry[] {
+  if (!providerName || !isProviderPresetKey(providerName)) return base
+  const models = PROVIDER_PRESETS[providerName].provider.models
+  const ids = new Set(models.map(m => m.id))
+  const byId = new Map(base.map(entry => [entry.canonicalId, entry]))
+  const local = models.map(({ id, ...metadata }) => ({
+    canonicalId: id, aliases: byId.get(id)?.aliases ?? [], metadata,
+  }))
+  return [...local, ...base.filter(entry => !ids.has(entry.canonicalId))]
+}
 
 /** Lookup index over canonicalId + aliases (lowercased; L2-and-below matching). */
 const lookupIndex = new Map<string, ModelAliasEntry>()

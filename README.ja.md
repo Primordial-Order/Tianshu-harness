@@ -723,14 +723,15 @@ OpenAI 形式のテキスト→画像エンドポイント（SiliconFlow / OpenA
 |--------|----------|----------|
 | DeepSeek | API key | deepseek-flash（1M ctx、DeepSeek-V4.1-Flash、ネイティブビジュアル）, deepseek-v4-pro（1M ctx、DeepSeek-V4-Pro-0813） |
 | DeepSeek Spark（Pro 専用） | API key（`DEEPSEEK_SPARK_API_KEY`） | deepseek-v4-flash（軽量推論＋アンカーキャッシュチャネル） |
-| Claude | API key（`cc-switch` プロキシ経由） | claude-opus-4-8, claude-sonnet-4-5 |
-| GLM（智谱） | API key | glm-5.3 (1M ctx), glm-5.3-flash（ビジュアル）, glm-5.2 |
-| Codex | OAuth PKCE（ChatGPT サブスクリプション） | gpt-6.1-sol (デフォルト), gpt-5.6-sol |
-| Grok (xAI) | API key | grok-4.6 (500K ctx, ビジョン, 推論 effort low/medium/high/xhigh) |
-| MiniMax | API key | MiniMax-M3（ビジュアル）, MiniMax-M2.7 |
-| MiMo | API key | mimo-v2.6-pro / mimo-v2.6-flash (1M ctx, マルチモーダルビジョン), mimo-v2.5-pro, mimo-v2.5 (2026-10-21 公式提供終了) |
-| Kimi Code | API key | k3（1M ctx、ビジュアル）, k3-256k, kimi-for-coding |
-| Gemini (Google) | API key (ネイティブプロトコル直結) | gemini-3.8-flash (1M ctx), gemini-3.5-flash, gemini-3.1-pro-preview |
+| Claude (Anthropic) | API key | `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2` |
+| OpenAI | API key | `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6.1-terra`, `gpt-6-luna` |
+| GLM（智谱） | API key | `glm-5.4`, `glm-5.3-flash`, `glm-5.3`, `glm-5.2` |
+| Codex | OAuth PKCE（ChatGPT サブスクリプション） | `gpt-6.2-sol` (500K), `gpt-6.3-astra` (272K), `gpt-6.1-sol` (500K) |
+| Grok (xAI) | API key | `grok-4.7`, `grok-4.6` (500K) |
+| MiniMax | API key | `MiniMax-M3.1-Flash`, `MiniMax-M4`, `MiniMax-M4-Highspeed`, `MiniMax-M3` |
+| MiMo | API key | `mimo-v2.6-pro`, `mimo-v2.6-flash`, `mimo-v2.6-pro-ultraspeed` |
+| Kimi Code | API key | `k3.1-pro`, `k3.1-pro-highspeed`, `k3.2-flash`, `k3`, `k3-256k` |
+| Gemini (Google) | API key (ネイティブプロトコル直結) | `gemini-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash` |
 
 セッション内では `/model <name>` でいつでもプロバイダーを切替。
 

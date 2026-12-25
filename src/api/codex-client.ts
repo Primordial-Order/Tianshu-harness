@@ -13,6 +13,7 @@ import { wireAbortToReaderCancel, wrapBodyTimeoutError } from './abort-reader.js
 import { acquireRateLimitSlot } from './rate-limiter.js'
 import type { ProviderRetryConfig } from '../config/retry-schema.js'
 import { providerDispatcher, type ProviderNetwork } from './provider-network.js'
+import { resolveWireEffort } from './provider.js'
 
 export interface CodexClientConfig {
   network?: ProviderNetwork
@@ -21,6 +22,9 @@ export interface CodexClientConfig {
   baseUrl: string
   model: string
   maxTokens: number
+  reasoningEffort?: string
+  effortCap?: Record<string, string>
+  thinking?: 'enabled' | 'disabled'
   auth?: import('../auth/types.js').AuthProvider
   /** 显式重试上限；undefined = 分类器 per-category 默认（显式值不再被夹取），0 = 禁用。 */
   /**
@@ -76,11 +80,17 @@ function toCodexUserContent(content: OaiUserMessage['content']): Record<string, 
 }
 
 export class CodexClient implements StreamClient {
-  constructor(private config: CodexClientConfig) {}
+  private reasoningEffort?: string
+  private thinking: 'enabled' | 'disabled'
 
-  setReasoningEffort(_effort: string): void {}
+  constructor(private config: CodexClientConfig) {
+    this.reasoningEffort = config.reasoningEffort
+    this.thinking = config.thinking ?? 'enabled'
+  }
 
-  setThinking(_mode: 'enabled' | 'disabled'): void {}
+  setReasoningEffort(effort: string): void { this.reasoningEffort = effort }
+
+  setThinking(mode: 'enabled' | 'disabled'): void { this.thinking = mode }
 
   async stream(
     request: OaiChatRequest,
@@ -218,6 +228,9 @@ export class CodexClient implements StreamClient {
       }
     }) ?? []
 
+    // Codex reasoning models require a level. Off selects the minimum, while
+    // callers with no configured preference retain the historical high default.
+    const effort = this.thinking === 'disabled' ? 'off' : request.reasoning_effort ?? this.reasoningEffort ?? 'high'
     const body: Record<string, unknown> = {
       model: this.config.model,
       input,
@@ -225,7 +238,7 @@ export class CodexClient implements StreamClient {
       store: false,
       parallel_tool_calls: true,
       include: ['reasoning.encrypted_content'],
-      reasoning: { effort: 'high' },
+      reasoning: { effort: resolveWireEffort(effort, this.config.effortCap) ?? 'low' },
     }
 
     if (instructions) {
@@ -311,7 +324,7 @@ export class CodexClient implements StreamClient {
     }
 
     // SSE idle timeout — same pattern as ApiClient and OpenAIClient
-    // Codex always uses reasoning (effort: high), so first-byte can be slow.
+    // Codex reasoning can delay the first byte.
     // GPT-5.5 thinking can exceed 3 min; match OpenAIClient slow-provider caps.
     const FIRST_BYTE_TIMEOUT_MS = 180_000
     const READ_TIMEOUT_MS = 300_000

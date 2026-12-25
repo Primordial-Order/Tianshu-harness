@@ -304,7 +304,9 @@ CVM 不改权重，也不把模型变成确定性程序，而是在概率认知�
   <img src="https://img.shields.io/badge/Ollama-555555?style=flat-square" alt="Ollama">
 </p>
 
-多数服务商用 API Key 接入。Codex 走 ChatGPT 订阅 OAuth，Claude 经 `cc-switch` 代理，Gemini 走原生协议。具体模型 ID、上下文长度、识图与生图、子代理分模型路由见 [Provider 配置手册](docs/user-guide-provider-config.md) 和 [识图能力手册](docs/user-guide-vision.md)。
+多数服务商用 API Key 接入。Codex 走 ChatGPT 订阅 OAuth，Gemini 走原生协议。OpenAI API 和 Codex 都可选择 GPT-6.3 Astra 或 GPT-6.2 Sol，两者的上下文窗口按接入端分别配置。Claude 可选 Anthropic 兼容端点、OpenRouter 或自配的 `cc-switch`。
+
+其他预设包括 GLM-5.4、Kimi K3.2 Flash、Gemini Helium、Qwen4 Max 和 MiniMax M4。模型 ID、上下文长度、识图与生图、子代理分模型路由见 [Provider 配置手册](docs/user-guide-provider-config.md) 和 [识图能力手册](docs/user-guide-vision.md)。
 
 ## 权限与安全
 

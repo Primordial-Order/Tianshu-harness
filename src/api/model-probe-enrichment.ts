@@ -1,4 +1,4 @@
-import type { ModelAliasEntry, ModelAliasMetadata } from './model-aliases.js'
+import { modelAliasesForProvider, type ModelAliasEntry, type ModelAliasMetadata } from './model-aliases.js'
 import { ENRICHED_ALIAS_TABLE } from './model-meta-kb.js'
 import type { ProbedModelInfo } from './provider-probe.js'
 
@@ -9,8 +9,9 @@ import type { ProbedModelInfo } from './provider-probe.js'
  */
 export function aliasTableWithProbeInfos(
   infos: Record<string, ProbedModelInfo> | undefined,
-  base: readonly ModelAliasEntry[] = ENRICHED_ALIAS_TABLE,
+  source: readonly ModelAliasEntry[] | string = ENRICHED_ALIAS_TABLE,
 ): readonly ModelAliasEntry[] {
+  const base = typeof source === 'string' ? modelAliasesForProvider(source, ENRICHED_ALIAS_TABLE) : source
   if (!infos || Object.keys(infos).length === 0) return base
   const applyEffort = (metadata: ModelAliasMetadata, info: ProbedModelInfo): ModelAliasMetadata => {
     if (info.effortLevels === undefined) return metadata

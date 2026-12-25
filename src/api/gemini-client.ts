@@ -91,12 +91,18 @@ export interface GeminiContent {
   parts: GeminiPart[]
 }
 
+interface GeminiThinkingConfig {
+  thinkingBudget?: number
+  thinkingLevel?: string
+  includeThoughts?: boolean
+}
+
 export interface GeminiRequestBody {
   contents: GeminiContent[]
   systemInstruction?: { parts: Array<{ text: string }> }
   tools?: Array<{ functionDeclarations: Array<{ name: string; description: string; parameters: Record<string, unknown> }> }>
   toolConfig?: { functionCallingConfig: { mode: 'AUTO' | 'NONE' | 'ANY'; allowedFunctionNames?: string[] } }
-  generationConfig: { maxOutputTokens: number; temperature?: number; thinkingConfig?: { thinkingBudget?: number; includeThoughts?: boolean } }
+  generationConfig: { maxOutputTokens: number; temperature?: number; thinkingConfig?: GeminiThinkingConfig }
 }
 
 /** Effort → thinking token budget. Google accepts a numeric `thinkingBudget`
@@ -162,10 +168,10 @@ export class GeminiClient implements StreamClient {
   private readonly proxyDispatcher: ReturnType<typeof providerDispatcher>
   private reasoningEffort: string | undefined
   private thinking: 'enabled' | 'disabled'
-  private restoredThinking?: { thinkingBudget?: number; includeThoughts?: boolean }
+  private restoredThinking?: GeminiThinkingConfig
 
   restoreExecutionOptions(options: Record<string, unknown>): void {
-    const thinking = options.thinking as { thinkingBudget?: number; includeThoughts?: boolean } | undefined
+    const thinking = options.thinking as GeminiThinkingConfig | undefined
     this.restoredThinking = thinking ? { ...thinking } : undefined
   }
 
@@ -350,16 +356,21 @@ export class GeminiClient implements StreamClient {
       body.generationConfig.temperature = this.config.temperature
     }
 
-    // "Thinking off" has to be a wire-level statement on the native API: simply
-    // omitting `thinkingConfig` leaves the model default (thinking ON). So both
-    // the provider-level `thinking: 'disabled'` and the internal `'off'` effort
-    // resolve to an explicit zero budget.
-    //
-    // The raw effort is checked *before* resolveWireEffort because that helper
-    // maps 'off' → undefined ("omit the field"), which is the correct answer for
-    // the OpenAI / Anthropic paths but the wrong one here.
-    const rawEffort = request.reasoning_effort ?? this.reasoningEffort
-    if (!thinkingOn || rawEffort === 'off') {
+    // Check the internal choice before resolving wire aliases. Level-only models
+    // cannot disable thinking, so use their lowest level and suppress summaries.
+    const disabled = !thinkingOn || (request.reasoning_effort ?? this.reasoningEffort) === 'off'
+    const model = this.config.model.replace(/^models\//, '')
+    const levelOnly = /^gemini-(?:4-(?:carbon|hydrogen|neon)|helium)$/.test(model)
+    if (levelOnly) {
+      const lowest = model === 'gemini-helium' ? 'MINIMAL' : 'LOW'
+      const highest = model === 'gemini-4-carbon' ? 'HIGH' : 'XHIGH'
+      const effort = this.resolveEffort(request.reasoning_effort)
+      const level = disabled ? lowest : effort === 'max' || effort === 'xhigh' ? highest : effort?.toUpperCase()
+      body.generationConfig.thinkingConfig = {
+        ...(level ? { thinkingLevel: level } : {}),
+        includeThoughts: !disabled,
+      }
+    } else if (disabled) {
       body.generationConfig.thinkingConfig = { thinkingBudget: 0 }
     } else {
       const effort = this.resolveEffort(request.reasoning_effort)
@@ -370,7 +381,10 @@ export class GeminiClient implements StreamClient {
       }
     }
 
-    if (this.restoredThinking) body.generationConfig.thinkingConfig = { ...this.restoredThinking }
+    const restored = this.restoredThinking
+    if (restored && (levelOnly ? restored.thinkingBudget === undefined : restored.thinkingLevel === undefined)) {
+      body.generationConfig.thinkingConfig = { ...restored }
+    }
     return body
   }
 

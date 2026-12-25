@@ -53,6 +53,23 @@ const runtimeParams: RuntimeParams = {
 }
 
 describe('createProviderClient', () => {
+  it('OpenAI Chat Completions sends max_completion_tokens and a supported GPT-6 effort', async t => {
+    const provider = cloneProviderPreset('openai')
+    const model = 'gpt-6.3-astra'
+    const caps = resolveCapabilities('openai', provider.capabilities, provider.models.find(m => m.id === model)?.capabilities)
+    let sent: Record<string, unknown> = {}
+    t.mock.method(globalThis, 'fetch', async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      sent = JSON.parse(String(init?.body))
+      return new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } })
+    })
+    const client = createProviderClient(provider, caps, { ...runtimeParams, model, reasoningEffort: 'off' })
+    await client.stream({ model, stream: true, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1024 },
+      { onTextDelta: () => {}, onThinkingDelta: () => {}, onContentBlock: () => {}, onStopReason: () => {}, onError: error => { throw error } })
+    assert.equal(sent.max_completion_tokens, 1024)
+    assert.ok(!('max_tokens' in sent))
+    assert.equal(sent.reasoning_effort, 'low')
+  })
+
   it('creates a client for a deepseek provider', () => {
     const capabilities = resolveCapabilities('deepseek')
     const client = createProviderClient(deepseekProvider, capabilities, runtimeParams)
@@ -273,6 +290,32 @@ describe('createProviderClient', () => {
     const caps = resolveCapabilities('openai')
     const client = createProviderClient(openaiProvider, caps, runtimeParams)
     assert.ok(client instanceof OpenAIClient)
+  })
+
+  it('sends the selected Codex effort through the Responses client, including per-request overrides', async t => {
+    const provider = cloneProviderPreset('codex')
+    const model = provider.models.find(m => m.id === 'gpt-6.2-sol')!
+    const caps = resolveCapabilities('codex', provider.capabilities, model.capabilities)
+    const client = createProviderClient(provider, caps, {
+      apiKey: '', model: model.id, maxTokens: 4096, reasoningEffort: model.reasoningEffort,
+    })
+    const sent: string[] = []
+    t.mock.method(globalThis, 'fetch', async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)).reasoning.effort)
+      return new Response('data: {"type":"response.output_text.delta","delta":"ok"}\n\ndata: {"type":"response.completed","response":{"usage":{"input_tokens":1,"output_tokens":1}}}\n\n',
+        { headers: { 'content-type': 'text/event-stream' } })
+    })
+    const run = (reasoning_effort?: 'off' | 'max') => client.stream({
+      model: model.id, messages: [{ role: 'user', content: 'hi' }], max_tokens: 100, reasoning_effort,
+    }, { onTextDelta: () => {}, onThinkingDelta: () => {}, onContentBlock: () => {}, onStopReason: () => {}, onError: error => { throw error } })
+    await run()
+    client.setReasoningEffort?.('medium')
+    await run()
+    await run('off')
+    await run('max')
+    client.setThinking?.('disabled')
+    await run()
+    assert.deepEqual(sent, ['low', 'medium', 'low', 'max', 'low'])
   })
 
   it('creates CodexClient for codex OAuth provider without API key', () => {

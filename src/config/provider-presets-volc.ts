@@ -37,6 +37,21 @@ import type { ModelConfig } from './schema.js'
 const AGENT_PLAN_NO_EFFORT_CAPABILITIES: NonNullable<ModelConfig['capabilities']> = { effortFormat: 'none' }
 
 function volcPlanModels(): ModelConfig[] {
+  // Agent Plan 2026-12. Both protocols use these exact aliases and AFP quotas.
+  // https://docs.volcengine.com/docs/ark/agent-plan-personal-plan-overview
+  const additions: ModelConfig[] = [
+    'doubao-seed-2.2-turbo', 'coze-2.2-turbo', 'kimi-k3.2-flash', 'kimi-k3.1-pro',
+    'minimax-m4', 'glm-5.4', 'deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash-economy',
+  ].map(id => ({
+    id,
+    contextWindow: 1_048_576,
+    maxTokens: 65_536,
+    tier: id.endsWith('-economy') ? 'cheap' : 'strong',
+    supportsVision: true,
+    supportsVideo: id !== 'minimax-m4',
+    pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    ...(/^(kimi|minimax)-/.test(id) ? { capabilities: AGENT_PLAN_NO_EFFORT_CAPABILITIES } : {}),
+  }))
   return [
     {
       id: 'ark-code-latest',
@@ -165,6 +180,7 @@ function volcPlanModels(): ModelConfig[] {
       pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       capabilities: AGENT_PLAN_NO_EFFORT_CAPABILITIES,
     },
+    ...additions,
   ]
 }
 

@@ -109,6 +109,7 @@ const CATALOG_META: Record<string, CatalogMeta> = {
     notes: [
       'Thinking block: {type: enabled} + reasoning_effort',
       'Kimi Code 会员订阅额度（api.kimi.com/coding；与 Kimi 会员共享，CLI/桌面/第三方工具均计入）',
+      'K3.2 Flash / K3.1 Pro: low|high|max, thinking required',
       'K3 / K3-256K / K2.8 Preview (kimi-for-coding): low|high|max (default high/high/max); none 关闭思考',
       'kimi-for-coding-highspeed (K2.7 Code): Thinking:ON，无 effort 档位',
       'No prefix cache support',
@@ -176,6 +177,7 @@ const CATALOG_META: Record<string, CatalogMeta> = {
   },
   openai: {
     label: 'OpenAI',
+    wire: { useMaxCompletionTokens: true },
     notes: [
       'Partial-prefix cache with 128-token granularity',
       'Ephemeral cache (5 min TTL)',
@@ -187,7 +189,7 @@ const CATALOG_META: Record<string, CatalogMeta> = {
     // x-grok-conv-id 把同一会话钉到同一台服务器，缓存命中率才稳（官方明确建议）。
     wire: { useMaxCompletionTokens: true, sessionHeader: 'x-grok-conv-id' },
     notes: [
-      'grok-4.6: 500K context, text+image input, $2/$6 per 1M (cached $0.50)',
+      'grok-4.7 / 4.6: 500K context, text+image input, standard $2/$6 per 1M (cached $0.50)',
       'Reasoning: reasoning_effort low|medium|high(default)|xhigh; cannot be disabled (off → low)',
       'Prompt cache: exact-prefix; route with x-grok-conv-id, cached_tokens billed at reduced rate',
       'presence/frequency penalty and stop are rejected on reasoning models',

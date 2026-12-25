@@ -474,7 +474,7 @@ export class ConnectFlow {
     }
     const rebuildProbed = (): ProbedModel[] | undefined => {
       if (!c.probedSelection || c.probedSelection.length === 0) return undefined
-      const matches = matchModelIds(c.probedSelection.map(s => s.rawId), aliasTableWithProbeInfos(undefined))
+      const matches = matchModelIds(c.probedSelection.map(s => s.rawId), aliasTableWithProbeInfos(undefined, c.presetKey))
       return c.probedSelection.map((sel, i) => ({
         rawId: sel.rawId,
         // matchModelIds maps input 1:1 — index i is always present.
@@ -1978,7 +1978,7 @@ export class ConnectFlow {
     const preset = PROVIDER_PRESETS[this.collected.presetKey!]
     const templateIds = (preset.provider.models ?? []).map(m => m.id)
     const discovered = (this.collected.probeReport?.models ?? []).filter(id => !templateIds.includes(id))
-    const matches = matchModelIds([...templateIds, ...discovered], aliasTableWithProbeInfos(this.collected.probeReport?.modelInfos))
+    const matches = matchModelIds([...templateIds, ...discovered], aliasTableWithProbeInfos(this.collected.probeReport?.modelInfos, preset.key))
     const templateSet = new Set(templateIds)
     return matches.map((match, i) => ({
       rawId: matches[i]!.rawId,

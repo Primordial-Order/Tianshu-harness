@@ -134,22 +134,20 @@ export function migratePresetModelBackfill(raw: Record<string, unknown>): boolea
     if (!entry || typeof entry !== 'object') continue
     const preset = resolvePreset(name)
     if (!preset || !('static' in preset)) continue
-    const presetModels = preset.static.provider.models
+    const template = preset.static.provider
     const prov = entry as Record<string, unknown>
-    if (prov.userSaved === true) continue
+    // This migration runs before loadConfig infers userSaved for older configs.
+    // A shared name alone does not identify the endpoint or a key's model pool.
+    if (prov.userSaved === true || (Array.isArray(prov.keys) && prov.keys.length)) continue
+    if (prov.baseUrl !== undefined && prov.baseUrl !== template.baseUrl) continue
+    if (prov.protocol !== undefined && prov.protocol !== template.protocol) continue
     const models = prov.models
     if (!Array.isArray(models)) continue
     const known = new Set(models.map((m) => (m as { id?: unknown })?.id))
-    for (const pm of presetModels) {
+    for (const pm of template.models) {
       if (known.has(pm.id)) continue
-      models.push({
-        id: pm.id,
-        contextWindow: pm.contextWindow,
-        maxTokens: pm.maxTokens,
-        ...(pm.supportsVision ? { supportsVision: true } : {}),
-        ...(pm.supportsImageGen ? { supportsImageGen: true } : {}),
-        pricing: { ...pm.pricing },
-      })
+      // Copy the complete preset, including protocol overrides and input modalities.
+      models.push(structuredClone(pm))
       changed = true
     }
   }

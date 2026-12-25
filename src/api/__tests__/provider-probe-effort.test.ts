@@ -5,6 +5,25 @@ import { resolveEffortChoices, normalizeReasoningEffort, resolveCapabilities, re
 import type { ModelAliasEntry } from '../model-aliases.js'
 
 describe('per-model effort metadata from /models', () => {
+  it('probes Chat Completions with the same output parameter as the selected provider', async () => {
+    for (const providerName of ['openai', 'grok', 'relay']) {
+      let body: Record<string, unknown> = {}
+      const report = await probeProvider({
+        providerName, baseUrl: 'https://models.example.test/v1', vision: false,
+        lookupImpl: async () => ({ address: '93.184.216.34', family: 4 }),
+        fetchImpl: async (url, init) => {
+          if (String(url).endsWith('/models')) return Response.json({ data: [{ id: 'test-model' }] })
+          body = JSON.parse(String(init?.body))
+          return new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+            { headers: { 'content-type': 'text/event-stream' } })
+        },
+      })
+      assert.ok(report.completionOk)
+      assert.equal(body.max_completion_tokens, providerName === 'relay' ? undefined : 64)
+      assert.equal(body.max_tokens, providerName === 'relay' ? 64 : undefined)
+    }
+  })
+
   it('keeps advertised levels and defaults from the models response', async () => {
     const originalFetch = globalThis.fetch
     globalThis.fetch = async (input) => String(input).endsWith('/models')

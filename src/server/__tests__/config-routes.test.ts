@@ -1155,7 +1155,7 @@ describe('GET /config/providers — unconfigured 预设透传 keyUrl（获取 AP
     const grokCard = unconfigured.find(u => u.key === 'grok')
     assert.ok(grokCard, 'grok 必须作为未配置预设出现在桌面端列表')
     assert.equal(grokCard.keyUrl, 'https://console.x.ai/team/default/api-keys')
-    assert.deepEqual(grokCard.modelIds, ['grok-4.6'])
+    assert.deepEqual(grokCard.modelIds, ['grok-4.7', 'grok-4.6'])
 
     // 2) 桌面向导保存（预设名 + key）→ setupProvider 克隆预设落库
     const setupRes = await router('POST', '/config/providers', { providerName: 'grok', apiKey: 'sk-test' }, AUTH)
@@ -1175,6 +1175,8 @@ describe('GET /config/providers — unconfigured 预设透传 keyUrl（获取 AP
     assert.ok(grok, 'setup 后 grok provider 必须在列表里')
     assert.equal(grok.baseUrl, 'https://api.x.ai/v1')
     assert.equal(grok.effortSupported, true, '桌面档位带依赖该标记放行')
+    assert.deepEqual(grok.models.map(m => m.id), grokCard.modelIds)
+    assert.equal(grok.models.find(m => m.id === 'grok-4.7')?.effortSupported, true)
     const model = grok.models.find(m => m.id === 'grok-4.6')
     assert.equal(model?.effortSupported, true)
     assert.equal(model?.reasoningEffort, 'high')
@@ -1913,6 +1915,24 @@ describe('POST /config/providers/match-models（纯本地匹配，零网络）',
     if (prevHome === undefined) delete process.env.RIVET_HOME
     else process.env.RIVET_HOME = prevHome
     rmSync(home, { recursive: true, force: true })
+  })
+
+  it('resolves shared IDs with the requested provider’s limits and raw spelling', async () => {
+    const router = createRouter(buildConfigRoutes(TOKEN))
+    for (const [providerName, id, contextWindow, maxTokens] of [
+      ['codex', 'gpt-6.3-astra', 272_000, 128_000],
+      ['openai', 'gpt-6.3-astra', 1_050_000, 128_000],
+      ['opencode-go', 'mimo-v2.6-pro', 1_048_576, 64_000],
+      ['mimo-api', 'mimo-v2.6-pro', 1_000_000, 128_000],
+      ['volc-plan', 'minimax-m4', 1_048_576, 65_536],
+    ]) {
+      const res = await router('POST', '/config/providers/match-models', { providerName, ids: [id] }, AUTH)
+      assert.equal(res.status, 200)
+      const { descriptors } = res.body as { descriptors: Array<{ id: string; contextWindow: number; maxTokens: number }> }
+      assert.equal(descriptors[0]?.id, id)
+      assert.equal(descriptors[0]?.contextWindow, contextWindow, String(providerName))
+      assert.equal(descriptors[0]?.maxTokens, maxTokens, String(providerName))
+    }
   })
 
   it('精确 / fuzzy / unknown 三态：保序、rawId 保留、fuzzy 透出 inferredIds', async () => {

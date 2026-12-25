@@ -569,14 +569,14 @@ export function buildConfigRoutes(apiToken?: string, hooks?: ConfigRouteHooks): 
     // 别名表没有的模型才落界面兜底。inferredIds 为 fuzzy 推断命中的 rawId，
     // 前端据此提示「这些值是推断的」（提醒而非拦截，落库语义与精确命中一致）。
     'POST /config/providers/match-models': withAuth(async (body) => {
-      const { ids } = body as { ids?: unknown }
+      const { ids, providerName } = body as { ids?: unknown; providerName?: unknown }
       if (!Array.isArray(ids) || ids.length === 0) {
         return { status: 400, body: { error: 'ids must be a non-empty array of strings' } }
       }
       if (ids.some((id) => typeof id !== 'string' || !id.trim())) {
         return { status: 400, body: { error: 'ids must contain only non-blank strings' } }
       }
-      const { descriptors, inferredIds } = matchModelDefaults(ids as string[])
+      const { descriptors, inferredIds } = matchModelDefaults(ids as string[], typeof providerName === 'string' ? providerName : undefined)
       return { status: 200, body: { ok: true, descriptors, inferredIds } }
     }, apiToken),
 

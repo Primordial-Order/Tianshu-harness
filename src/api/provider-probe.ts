@@ -450,6 +450,7 @@ function contentPieceToText(piece: unknown): string {
 
 async function probeOpenAICompletion(options: ProbeOptions, model: string, vision: boolean): Promise<CompletionProbeOutcome> {
   const url = resolveProbeEndpoints(options.baseUrl, options.providerName).chatUrl
+  const wire = resolveProviderWire(options.providerName ?? '', options.baseUrl)
   const startedAt = Date.now()
   // 视觉真测：多模态 content（内置图片 + 描述指令）；否则纯文本 "hi"。
   const content: unknown = vision
@@ -468,7 +469,7 @@ async function probeOpenAICompletion(options: ProbeOptions, model: string, visio
         // 64 而非 8：reasoning 网关（思考型/需要 max_completion_tokens 的 o 系
         // 变体）对过小 max_tokens 会 400 或把预算全吃在思考通道——用户侧
         // 「能对话但测试失败」的次生形态之一。64 token 成本仍可忽略。
-        max_tokens: vision ? VISION_PROBE_MAX_TOKENS : 64,
+        [wire?.useMaxCompletionTokens ? 'max_completion_tokens' : 'max_tokens']: vision ? VISION_PROBE_MAX_TOKENS : 64,
         stream: true,
       }),
     }, options.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS, options)

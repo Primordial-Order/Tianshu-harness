@@ -3,6 +3,7 @@ import type { ModelConfig, ProviderConfig } from './schema.js'
 import { isLoopbackBaseUrl } from './local-endpoint.js'
 import { VOLC_PRESETS } from './provider-presets-volc.js'
 import { AGNES_PRESETS } from './provider-presets-agnes.js'
+import { withModelCatalog } from './model-catalog.js'
 
 export type ProviderPresetKey = 'deepseek' | 'glm' | 'kimi' | 'opencode-go' | 'opencode-go-anthropic' | 'mimo' | 'mimo-api' | 'minimax' | 'codex' | 'openai' | 'grok' | 'siliconflow' | 'stepfun' | 'agnes' | 'longcat' | 'ccswitch' | 'zhipu-vision' | 'dashscope' | 'volc' | 'volc-plan' | 'volc-plan-anthropic' | 'openrouter' | 'relay' | 'ollama' | 'gemini'
 
@@ -32,7 +33,25 @@ export interface ProviderPreset {
   keyUrl?: string
 }
 
-export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
+// MiMo 两个端点共用 V2.6 规格和海外刊例价。旧版 V2.5 仅保留给历史配置。
+function mimoV26Models(): ModelConfig[] {
+  return [
+    {
+      id: 'mimo-v2.6-pro', tier: 'strong',
+      description: 'MiMo V2.6 Pro，1M 上下文，支持图片和视频输入',
+      contextWindow: 1_000_000, maxTokens: 128_000, supportsVision: true, supportsVideo: true,
+      pricing: { input: 0.435, output: 0.87, cacheRead: 0.0036, cacheWrite: 0.435 },
+    },
+    {
+      id: 'mimo-v2.6-flash', tier: 'cheap',
+      description: 'MiMo V2.6 Flash，1M 上下文，支持图片和视频输入',
+      contextWindow: 1_000_000, maxTokens: 128_000, supportsVision: true, supportsVideo: true,
+      pricing: { input: 0.14, output: 0.28, cacheRead: 0.0028, cacheWrite: 0.14 },
+    },
+  ]
+}
+
+export const PROVIDER_PRESETS = withModelCatalog({
   deepseek: {
     key: 'deepseek',
     label: 'DeepSeek',
@@ -97,8 +116,8 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   glm: {
     key: 'glm',
     label: 'GLM',
-    description: '智谱 Coding 订阅：1M 上下文 + 视觉支持',
-    defaultModelId: 'glm-5.2',
+    description: '智谱 Coding 订阅，GLM-5.4 支持 1M 上下文、图片与视频输入',
+    defaultModelId: 'glm-5.4',
     keyUrl: 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys',
     provider: {
       name: 'glm',
@@ -167,12 +186,11 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   //     CLI / VS Code / 桌面端 / 第三方工具发起的请求均计入该额度；
   //   · 额度用尽后可开启「加油包（Extra Usage）」按量续用（费率近似开放平台 API），
   //     本预设仍按订阅额度标记：模型单价清零 + cost-model 按订阅端点（/coding/）归类；
-  //   · 模型 ID 只有 k3 / k3-256k / kimi-for-coding(K2.8) / kimi-for-coding-highspeed。
   kimi: {
     key: 'kimi',
     label: 'Moonshot Kimi Code 订阅',
-    description: 'Kimi Code 会员订阅额度（与 Kimi 会员共享，CLI/桌面/第三方工具请求均计入）：K3 / K2.8 Preview / K2.7 Code HighSpeed',
-    defaultModelId: 'k3',
+    description: 'Kimi Code 会员订阅额度（与 Kimi 会员共享，CLI/桌面/第三方工具请求均计入），支持 K3.2 Flash、K3.1 Pro 与高速版',
+    defaultModelId: 'k3.1-pro',
     keyUrl: 'https://www.kimi.com/code/console',
     provider: {
       name: 'kimi',
@@ -274,9 +292,6 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
       maxTokens: 64_000,
       // 上游强制 x-opencode-session + 非通用 UA（见 api/provider-catalog.ts
       // 的 HOST_WIRE_RULES），这里只声明模型；协议/头由 wire 层统一注入。
-      // 模型 id 只放「已有官方预设中已存在的」：alias table 按 id 合并（保留
-      // 先出现者的规格），新 id 若与 MODEL_META_KB 撞名会破坏 canonicalId 唯一性
-      // （provider-probe 的重复检测会红）。
       models: [
         {
           id: 'deepseek-v4-pro',
@@ -370,7 +385,7 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   mimo: {
     key: 'mimo',
     label: 'MiMo',
-    description: '小米 MiMo Token Plan：含 V2.6 全模态（图像输入）；V2.5 系 2026-10-21 下线',
+    description: '小米 MiMo Token Plan，支持 V2.6 Pro、Flash 与 Pro UltraSpeed',
     defaultModelId: 'mimo-v2.6-pro',
     keyUrl: 'https://mimo.mi.com/',
     provider: {
@@ -388,6 +403,7 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
       thinking: 'enabled',
       maxTokens: 128000,
       models: [
+        ...mimoV26Models(),
         {
           id: 'mimo-v2.5-pro',
           description: 'MiMo V2.5 Pro：旧版预设推理型号，1M 上下文',
@@ -404,30 +420,6 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
           tier: 'cheap',
           pricing: { input: 0.2, output: 0.8, cacheRead: 0.02, cacheWrite: 0.2 },
         },
-        // ── V2.6（官方模型列表 mimo.mi.com/docs/quick-start/summary/model，更新 2026-10-08）──
-        // 全模态理解（文本/图像/视频/音频输入）+ 深度思考，1M 上下文 / 128K 输出。
-        // V2.5 与 V2.5 Pro 将于北京时间 2026-10-21 10:00 下线，两款 V2.6 是接替档；
-        // 不进 fleet 时用户只能在「从接口列表添加」里手建，视觉标记还得自己勾
-        // （issue #386）。pricing 用官方海外刊例价（USD/百万 tokens，同日定价页），
-        // cacheWrite 取缓存未命中输入价——与同预设 V2.5 条目同口径。
-        {
-          id: 'mimo-v2.6-pro',
-          description: 'MiMo V2.6 Pro：全模态旗舰（图像输入），1M 上下文',
-          contextWindow: 1_000_000,
-          maxTokens: 128_000,
-          supportsVision: true,
-          tier: 'strong',
-          pricing: { input: 0.435, output: 0.87, cacheRead: 0.0036, cacheWrite: 0.435 },
-        },
-        {
-          id: 'mimo-v2.6-flash',
-          description: 'MiMo V2.6 Flash：全模态高效档（图像输入），1M 上下文',
-          contextWindow: 1_000_000,
-          maxTokens: 128_000,
-          supportsVision: true,
-          tier: 'cheap',
-          pricing: { input: 0.14, output: 0.28, cacheRead: 0.0028, cacheWrite: 0.14 },
-        },
       ],
       unsupported: ['stream_options'],
     },
@@ -435,7 +427,7 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   'mimo-api': {
     key: 'mimo-api',
     label: 'MiMo API (新)',
-    description: '小米 MiMo 按量 API：含 V2.6 全模态（图像输入）；V2.5 系 2026-10-21 下线',
+    description: '小米 MiMo 按量 API，支持 V2.6 Pro、Flash 与 Pro UltraSpeed',
     defaultModelId: 'mimo-v2.6-pro',
     keyUrl: 'https://mimo.mi.com/',
     provider: {
@@ -453,6 +445,7 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
       thinking: 'enabled',
       maxTokens: 128000,
       models: [
+        ...mimoV26Models(),
         {
           id: 'mimo-v2.5-pro-ultraspeed',
           description: 'MiMo V2.5 Pro UltraSpeed：旧版预设超速型号',
@@ -461,27 +454,6 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
           tier: 'strong',
           pricing: { input: 0.8, output: 3.2, cacheRead: 0.08, cacheWrite: 0.8 },
         },
-        // 按量端点同样覆盖 V2.6（官方图片理解文档的示例 base_url 就是本预设的
-        // https://api.xiaomimimo.com/v1，model 用 mimo-v2.6-pro）。规格与定价同
-        // Token Plan 侧——两个预设共用同一份官方刊例价（issue #386）。
-        {
-          id: 'mimo-v2.6-pro',
-          description: 'MiMo V2.6 Pro：全模态旗舰（图像输入），1M 上下文',
-          contextWindow: 1_000_000,
-          maxTokens: 128_000,
-          supportsVision: true,
-          tier: 'strong',
-          pricing: { input: 0.435, output: 0.87, cacheRead: 0.0036, cacheWrite: 0.435 },
-        },
-        {
-          id: 'mimo-v2.6-flash',
-          description: 'MiMo V2.6 Flash：全模态高效档（图像输入），1M 上下文',
-          contextWindow: 1_000_000,
-          maxTokens: 128_000,
-          supportsVision: true,
-          tier: 'cheap',
-          pricing: { input: 0.14, output: 0.28, cacheRead: 0.0028, cacheWrite: 0.14 },
-        },
       ],
       unsupported: ['stream_options'],
     },
@@ -489,7 +461,7 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   minimax: {
     key: 'minimax',
     label: 'MiniMax',
-    description: 'MiniMax M3.1 Flash（默认）、M4 与 M3 多模态模型，1M 上下文',
+    description: 'MiniMax M3.1 Flash（默认）、M4、M4 Highspeed 与 M3 多模态模型，1M 上下文',
     defaultModelId: 'MiniMax-M3.1-Flash',
     keyUrl: 'https://platform.minimaxi.com/',
     provider: {
@@ -627,8 +599,8 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   openai: {
     key: 'openai',
     label: 'OpenAI',
-    description: 'OpenAI 官方 API：内置 GPT-5.6 系列预设（Sol / Terra / Luna）；其他型号可从接口添加',
-    defaultModelId: 'gpt-5.6-sol',
+    description: 'OpenAI 官方 API，含 GPT-6.3 Astra、GPT-6.2 Sol 与 GPT-5.6 系列',
+    defaultModelId: 'gpt-6.2-sol',
     keyUrl: 'https://platform.openai.com/api-keys',
     provider: {
       name: 'openai',
@@ -683,8 +655,8 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   grok: {
     key: 'grok',
     label: 'Grok (xAI)',
-    description: 'xAI Grok 官方 API：grok-4.6 旗舰，500K 上下文、图片输入；推理档 low/medium/high/xhigh（不可关闭，off 按 low 发送）',
-    defaultModelId: 'grok-4.6',
+    description: 'xAI Grok 官方 API，Grok 4.7 / 4.6，500K 上下文、图片输入',
+    defaultModelId: 'grok-4.7',
     keyUrl: 'https://console.x.ai/team/default/api-keys',
     provider: {
       name: 'grok',
@@ -721,8 +693,8 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   codex: {
     key: 'codex',
     label: 'Codex',
-    description: 'OpenAI Codex：OAuth 登录，旗舰推理',
-    defaultModelId: 'gpt-6.1-sol',
+    description: 'OpenAI Codex，OAuth 登录，含 GPT-6.3 Astra、GPT-6.2 Sol，权限以账号为准',
+    defaultModelId: 'gpt-6.2-sol',
     provider: {
       name: 'codex',
       baseUrl: 'https://chatgpt.com/backend-api/codex',
@@ -740,8 +712,8 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
       models: [
         {
           id: 'gpt-6.1-sol',
-          description: 'OpenAI 旗舰（Sol 6.1），视觉支持',
-          contextWindow: 1_050_000,
+          description: 'Codex Sol 6.1，支持图片输入',
+          contextWindow: 500_000,
           maxTokens: 128000,
           reasoningEffort: 'max',
           tier: 'strong',
@@ -750,11 +722,9 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
           pricing: { input: 1.0, output: 4.0, cacheRead: 0.5, cacheWrite: 1.0 },
         },
         {
-          // 上一代仍可用（2026-10-02 实测 codex 后端 200）；6.1-terra/luna 在
-          // ChatGPT 账号侧被后端明确拒绝（"not supported when using Codex"），不入列。
           id: 'gpt-5.6-sol',
-          description: 'OpenAI 上代旗舰（Sol 5.6），视觉支持',
-          contextWindow: 1_050_000,
+          description: 'Codex Sol 5.6，支持图片输入',
+          contextWindow: 272_000,
           maxTokens: 128000,
           reasoningEffort: 'max',
           tier: 'strong',
@@ -768,8 +738,8 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   longcat: {
     key: 'longcat',
     label: 'LongCat (美团龙猫)',
-    description: '美团龙猫：1M 上下文，缓存读取免费',
-    defaultModelId: 'LongCat-2.0',
+    description: '美团龙猫 LongCat-2.5，多模态输入，1M 上下文',
+    defaultModelId: 'LongCat-2.5',
     keyUrl: 'https://longcat.chat/platform/',
     provider: {
       name: 'longcat',
@@ -795,6 +765,17 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
           tier: 'strong',
           // 官方定价 $0.75/$2.95 per M tokens (≈ ¥5/¥20)，cache read 免费
           pricing: { input: 0.75, output: 2.95, cacheRead: 0, cacheWrite: 0.75 },
+        },
+        {
+          // Reviewed preview, deliberately excluded from automatic stable candidates.
+          id: 'LongCat-2.6-Flash-Preview',
+          description: '龙猫 2.6 Flash 预览版，可用性以账号为准',
+          contextWindow: 1_048_576,
+          maxTokens: 131_072,
+          supportsVision: true,
+          supportsVideo: true,
+          tier: 'balanced',
+          capabilities: { preservedThinkingProtocol: true },
         },
       ],
       unsupported: [],
@@ -922,7 +903,7 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   dashscope: {
     key: 'dashscope',
     label: '阿里云百炼 (DashScope)',
-    description: '阿里 DashScope：Qwen 系列官方端点，OpenAI 兼容协议',
+    description: '阿里 DashScope，含 Qwen4 Max、Qwen4 35B-A3B 和 Qwen3.8 Flash',
     defaultModelId: 'qwen3.8-max',
     keyUrl: 'https://bailian.console.aliyun.com/',
     billingModes: [
@@ -995,7 +976,7 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   openrouter: {
     key: 'openrouter',
     label: 'OpenRouter',
-    description: 'OpenRouter 聚合：OpenAI / Claude / Gemini / 开源模型',
+    description: 'OpenRouter 聚合，含 Claude 5.6、GPT-6.3 Astra、Gemini Helium 和 Mistral 5',
     aggregator: true,
     defaultModelId: 'anthropic/claude-sonnet-4.5',
     keyUrl: 'https://openrouter.ai/settings/keys',
@@ -1068,8 +1049,8 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   stepfun: {
     key: 'stepfun',
     label: '阶跃星辰 (StepFun)',
-    description: '阶跃星辰 StepFun：1M 上下文 + 原生多模态（文本/图片/视频），三档推理强度',
-    defaultModelId: 'step-5-preview',
+    description: '阶跃星辰 Step 5 与 Step 5 Preview，支持文本、图片与视频输入',
+    defaultModelId: 'step-5',
     keyUrl: 'https://platform.stepfun.com/interface-key',
     provider: {
       name: 'stepfun',
@@ -1153,8 +1134,8 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
   gemini: {
     key: 'gemini',
     label: 'Google Gemini',
-    description: 'Google 官方 Gemini API：原生协议直连（1M 上下文，原生多模态与思考）',
-    defaultModelId: 'gemini-3.8-flash',
+    description: 'Google 官方 Gemini API，含 Helium、Gemini 4 和 3.x，支持多模态输入',
+    defaultModelId: 'gemini-helium',
     keyUrl: 'https://aistudio.google.com/apikey',
     provider: {
       name: 'gemini',
@@ -1202,7 +1183,7 @@ export const PROVIDER_PRESETS: Record<ProviderPresetKey, ProviderPreset> = {
       unsupported: [],
     },
   },
-}
+})
 
 export const providerPresetKeys = Object.keys(PROVIDER_PRESETS) as ProviderPresetKey[]
 

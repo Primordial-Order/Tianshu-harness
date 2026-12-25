@@ -10,20 +10,29 @@
 
 Provider 是「模型接入点」——你告诉天枢从哪里调用模型、用什么认证方式、支持哪些能力。
 
-天枢内置了以下 Provider 预设，开箱即用：
+下表列出常用预设和部分可选型号，更新于 2026-12-25。全局默认仍为 `deepseek-flash`。
 
 | Provider | 对应模型 | 协议 | 认证方式 | Context Window | 特点 |
 |----------|----------|------|----------|----------------|------|
 | `deepseek` | DeepSeek 4.1 Flash / V4 Pro | OpenAI-compatible | API Key | 1M tokens | 原生前缀缓存，Cache Hit 可达 90%+ |
-| `opencode-go` | DeepSeek / MiMo / GLM / Kimi 等开源模型 | OpenAI-compatible | API Key | 1M tokens | OpenCode Go 订阅服务，首月 $5，每月 $10 |
-| `opencode-go-anthropic` | Qwen / MiniMax 等开源模型 | Anthropic Messages | API Key | 1M tokens | OpenCode Go 的 Anthropic 协议端点，支持 cache_control |
-| `glm` | 智谱 GLM-5.3 / GLM-5.3-Flash / GLM-5.2 | OpenAI-compatible | API Key | 1M tokens | 支持 thinking |
-| `mimo` | 小米 MiMo V2.6 Pro / V2.6 Flash（全模态）、V2.5 系 | OpenAI-compatible | API Key | 1M tokens | 支持 thinking，prefix cache |
-| `minimax` | MiniMax M3 / M2.7 | OpenAI-compatible | API Key | 1M (M3) / 204.8K (M2.7) | 需过滤 `top_k/metadata/cache_control` 参数 |
-| `codex` | GPT-6.1-sol / GPT-5.6-sol (ChatGPT 订阅) | Codex Responses | OAuth PKCE | 1M tokens | 使用 ChatGPT Plus/Pro 订阅（非 API 计费），自动 token 刷新 |
+| `opencode-go` | DeepSeek / MiMo / GLM / Kimi / Step / MiniMax | OpenAI-compatible | API Key | 依型号 | OpenCode Go 订阅 |
+| `opencode-go-anthropic` | Qwen4 Max / Claude Haiku 5.5 | Anthropic Messages | API Key | 1M | 支持 cache_control |
+| `glm` | `glm-5.4`（默认）、`glm-5.3-flash` | OpenAI-compatible | API Key | 1M | 智谱 Coding Plan |
+| `kimi` | `k3.1-pro`（默认）、`k3.2-flash`、`k3.1-pro-highspeed` | OpenAI-compatible | API Key | 最高 1M | [Kimi Code 会员额度](https://www.kimi.com/code/docs/kimi-code/models.html) |
+| `mimo` / `mimo-api` | MiMo V2.6 Pro / Flash / Pro UltraSpeed | OpenAI-compatible | API Key | 1M | 套餐与按量端点分开 |
+| `minimax` | M3.1 Flash（默认）、M4、M4 Highspeed | OpenAI-compatible | API Key | 1M | 高速版按量付费 |
+| `openai` | `gpt-6.2-sol`（默认）、`gpt-6.3-astra` | Chat Completions | API Key | 1,050,000 | [OpenAI API 模型](https://developers.openai.com/api/docs/models) |
+| `codex` | `gpt-6.2-sol`（默认）、`gpt-6.3-astra` | Codex Responses | OAuth PKCE | 分别 500K、272K | [Codex 模型清单](https://github.com/openai/codex/blob/main/codex-rs/models-manager/models.json) |
+| `gemini` | `gemini-helium`（默认）、Gemini 4 Carbon / Neon / Hydrogen | Gemini 原生 | API Key | 1M | 支持图片和视频输入 |
+| `dashscope` | `qwen4-max`、`qwen4-35b-a3b`、`qwen3.8-flash` | OpenAI-compatible | API Key | 1M | 依计费模式和地域开放 |
+| `stepfun` / `longcat` | `step-5` / `LongCat-2.5` | OpenAI-compatible | API Key | 1M | 龙猫可另选 `LongCat-2.6-Flash-Preview` |
+| `volc` | `doubao-seed-2-2-turbo-261215` | OpenAI-compatible | API Key | 1M | [按量端点](https://www.volcengine.com/docs/82379/1330310)的日期版 ID |
+| `volc-plan` / `volc-plan-anthropic` | `doubao-seed-2.2-turbo`、`kimi-k3.2-flash`、`glm-5.4` | Chat / Messages | 套餐专用 Key | 1M | [Agent Plan](https://docs.volcengine.com/docs/ark/agent-plan-personal-plan-overview) 默认 `ark-code-latest` |
+| `openrouter` | `anthropic/claude-opus-5.6`、`anthropic/claude-sonnet-5.6` 等 | OpenAI-compatible | API Key | 依型号 | 保留厂商前缀 |
 
-> 本表描述本仓内置预设，不是供应商最新完整模型目录。可用型号以各端点的模型列表为准；
-> OpenAI 当前系列见[官方模型文档](https://developers.openai.com/api/docs/models)，本次文档更新不更改内置默认型号。
+**升级已有配置**时，未编辑的预设会在原列表末尾补齐缺失的模型。手动保存过的列表、独立密钥的模型池和自定义端点保持原样。需要新增型号时，可在供应商设置里添加对应 ID，再用 `/model` 切换。模型权限、实际窗口与计费以账号和接入端为准。
+
+**维护内置清单**时，在仓库根目录运行 `node --import tsx scripts/sync-model-catalog.ts --check`。它只读比较 [models.dev](https://models.dev/api.json) 与 Codex 公共清单，发现差异时退出码为 2。`--candidate` 把只增不删的候选快照输出到标准输出，规格变动和缺失项留给维护者复核。订阅别名、推理参数、价格和推荐模型由仓库维护。CLI 启动直接读取打包的清单。
 
 ---
 
@@ -180,9 +189,8 @@ rivet config show | jq '.provider'
         "apiKeyEnv": "MINIMAX_API_KEY",
         "models": [
           {
-            "id": "MiniMax-M2.7",
-            "alias": "minimax",
-            "contextWindow": 204800,
+            "id": "MiniMax-M3.1-Flash",
+            "contextWindow": 1000000,
             "maxTokens": 64000
           }
         ]
@@ -250,15 +258,15 @@ rivet config setup deepseek --key-env DEEPSEEK_API_KEY --default
 
 **推荐场景**：一站式接入多个开源编程模型，无需分别申请各厂商 API Key。
 
-OpenCode Go 是 [OpenCode](https://opencode.ai) 提供的低成本订阅服务（首月 $5，之后每月 $10），提供经过测试和基准评估的开源编程模型的稳定访问。模型托管在美国、欧盟和新加坡。
+[OpenCode Go](https://opencode.ai/docs/go/) 通过同一订阅提供多种编程模型，部分模型受账号权限和区域限制。
 
 #### 预设（推荐）
 
 CLI 与桌面端都已内置两个预设，无需手写配置：
 
 ```bash
-rivet config setup opencode-go --key sk-xxxx --default          # OpenAI 协议（DeepSeek/GLM/Kimi/MiMo）
-rivet config setup opencode-go-anthropic --key sk-xxxx          # Anthropic 协议（Qwen/MiniMax）
+rivet config setup opencode-go --key-env OPENCODE_GO_KEY --default
+rivet config setup opencode-go-anthropic --key-env OPENCODE_GO_KEY
 ```
 
 桌面端在「服务商」页的未配置预设卡片里同样能找到这两项。
@@ -283,12 +291,12 @@ HTTP 400 {"type":"error","error":{"type":"MissingSessionID",
 
 #### 两个 Provider 条目
 
-由于 OpenCode Go 的不同模型使用不同 API 协议，天枢需要配置两个 Provider 条目：
+按需要选择对应的协议预设。
 
 | Provider Key | 协议 | 端点 | 适用模型 |
 |--------------|------|------|----------|
-| `opencode-go` | OpenAI Chat Completions | `/v1/chat/completions` | 内置预设示例：DeepSeek V4 Pro/Flash、GLM-5.2、Kimi K3；实际型号以网关列表为准 |
-| `opencode-go-anthropic` | Anthropic Messages | `/v1/messages` | Qwen3.5/3.6/3.7, MiniMax M2.5/M2.7 |
+| `opencode-go` | OpenAI Chat Completions | `/v1/chat/completions` | DeepSeek V4.1 Flash、GLM-5.4、Kimi K3.2 Flash、MiniMax M4 |
+| `opencode-go-anthropic` | Anthropic Messages | `/v1/messages` | Qwen4 Max、Claude Haiku 5.5 |
 
 > **注意**：手工配置时 `name` 可设为 `"anthropic"`（schema 会据此默认 `protocol: "anthropic"`），也可自行命名并显式写 `protocol: "anthropic"`。两种方式都会路由到 `/v1/messages`；内置预设采用后者。
 
@@ -309,30 +317,31 @@ rivet config setup opencode-go --key sk-xxxx --default
     "providers": {
       "opencode-go": {
         "name": "opencode-go",
-        "apiKey": "sk-xxxx",
+        "apiKeyEnv": "OPENCODE_GO_KEY",
         "baseUrl": "https://opencode.ai/zen/go/v1",
         "protocol": "openai",
         "capabilities": {
           "cacheControl": false,
           "stripParams": ["top_k", "metadata", "service_tier", "cache_control"],
-          "prefixCache": "none"
+          "prefixCache": "none",
+          "thinkingBlock": "enabled",
+          "preservedThinkingProtocol": true,
+          "effortFormat": "reasoning_effort",
+          "effortCap": { "off": "none" }
         },
         "thinking": "enabled",
         "maxTokens": 64000,
         "models": [
-          { "id": "deepseek-v4-pro", "alias": "go-ds4p", "contextWindow": 1000000, "maxTokens": 64000, "reasoningEffort": "max" },
-          { "id": "deepseek-v4-flash", "alias": "go-ds4f", "contextWindow": 1000000, "maxTokens": 64000, "reasoningEffort": "high" },
-          { "id": "mimo-v2.5-pro", "alias": "go-mimo", "contextWindow": 1000000, "maxTokens": 64000, "reasoningEffort": "max" },
-          { "id": "glm-5.2", "alias": "go-glm", "contextWindow": 1000000, "maxTokens": 64000, "reasoningEffort": "high" },
-          { "id": "kimi-k3", "alias": "go-kimi", "contextWindow": 1000000, "maxTokens": 64000, "reasoningEffort": "high" }
+          { "id": "deepseek-v4-pro", "contextWindow": 1000000, "maxTokens": 384000, "reasoningEffort": "max" },
+          { "id": "deepseek-v4.1-flash", "contextWindow": 1000000, "maxTokens": 64000, "supportsVision": true, "reasoningEffort": "high" }
         ],
         "unsupported": ["stream_options"]
       },
       "opencode-go-anthropic": {
-        "name": "anthropic",
-        "apiKey": "sk-xxxx",
-        "baseUrl": "https://opencode.ai/zen/go/v1",
-        "protocol": "openai",
+        "name": "opencode-go-anthropic",
+        "apiKeyEnv": "OPENCODE_GO_KEY",
+        "baseUrl": "https://opencode.ai/zen/go",
+        "protocol": "anthropic",
         "capabilities": {
           "cacheControl": true,
           "stripParams": [],
@@ -341,10 +350,8 @@ rivet config setup opencode-go --key sk-xxxx --default
         "thinking": "enabled",
         "maxTokens": 64000,
         "models": [
-          { "id": "qwen3.7-max", "alias": "go-qwen", "contextWindow": 1000000, "maxTokens": 64000, "reasoningEffort": "high" },
-          { "id": "qwen3.6-plus", "alias": "go-qwen36", "contextWindow": 1000000, "maxTokens": 64000, "reasoningEffort": "high" },
-          { "id": "minimax-m2.7", "alias": "go-mm27", "contextWindow": 204800, "maxTokens": 64000 },
-          { "id": "minimax-m2.5", "alias": "go-mm25", "contextWindow": 204800, "maxTokens": 64000 }
+          { "id": "qwen4-max", "contextWindow": 1000000, "maxTokens": 64000, "supportsVision": true },
+          { "id": "claude-haiku-5-5", "contextWindow": 1000000, "maxTokens": 64000, "supportsVision": true }
         ],
         "unsupported": []
       }
@@ -355,34 +362,22 @@ rivet config setup opencode-go --key sk-xxxx --default
 
 #### 使用限制
 
-| 周期 | 额度 |
-|------|------|
-| 每 5 小时 | $12 |
-| 每周 | $30 |
-| 每月 | $60 |
-
-额度以美元计价，不同模型消耗不同；当前套餐额度和计价规则请以 [OpenCode Go 官方说明](https://opencode.ai/docs/go/)为准。
+不同模型消耗不同，当前套餐额度和计价规则请以 [OpenCode Go 官方说明](https://opencode.ai/docs/go/)为准。
 
 #### 网关模型示例与当前列表
 
-以下保留本仓配置示例使用的网关型号，并补充当前预设中的 Kimi K3；不是最新完整目录。
-[OpenCode Go 官方说明](https://opencode.ai/docs/go/)现已列出 MiMo V2.6、GLM-5.3 等新型号。
-使用时以接口返回的模型 ID 为准，不能将其他官方端点的改名规则直接套到中转站。
+以下是 [OpenCode Go 模型清单](https://opencode.ai/console/go) 中的部分型号。使用时请保留网关返回的 ID。
 
 | 模型 | 协议 | 模型 ID |
 |------|------|---------|
 | DeepSeek V4 Pro | OpenAI | `deepseek-v4-pro` |
-| DeepSeek V4 Flash | OpenAI | `deepseek-v4-flash` |
-| MiMo-V2.5 | OpenAI | `mimo-v2.5` |
-| MiMo-V2.5-Pro | OpenAI | `mimo-v2.5-pro` |
-| GLM-5.2 | OpenAI | `glm-5.2` |
-| Kimi K3 | OpenAI | `kimi-k3` |
-| Kimi K2.6 | OpenAI | `kimi-k2.6` |
-| Qwen3.7 Max | Anthropic | `qwen3.7-max` |
-| Qwen3.6 Plus | Anthropic | `qwen3.6-plus` |
-| Qwen3.5 Plus | Anthropic | `qwen3.5-plus` |
-| MiniMax M2.7 | Anthropic | `minimax-m2.7` |
-| MiniMax M2.5 | Anthropic | `minimax-m2.5` |
+| DeepSeek V4.1 Flash | OpenAI | `deepseek-v4.1-flash` |
+| MiMo V2.6 Pro | OpenAI | `mimo-v2.6-pro` |
+| GLM-5.4 | OpenAI | `glm-5.4` |
+| Kimi K3.2 Flash | OpenAI | `kimi-k3.2-flash` |
+| MiniMax M4 | OpenAI | `minimax-m4` |
+| Qwen4 Max | Anthropic | `qwen4-max` |
+| Claude Haiku 5.5 | Anthropic | `claude-haiku-5-5` |
 
 完整模型列表可通过 API 查询：
 
@@ -489,7 +484,8 @@ rivet config setup glm --key-env ZHIPU_API_KEY
 可选模型：
 - `glm-5.3`：文本旗舰，1M 上下文 / 128K 输出（Coding Plan 已上线）
 - `glm-5.3-flash`：原生多模态，1M 上下文（视觉 Coding）
-- `glm-5.2`（默认）：1M 上下文，视觉支持
+- `glm-5.2` 支持 1M 上下文与视觉输入
+- [`glm-5.4`](https://docs.bigmodel.cn/cn/guide/models/glm-5.4) 是新连接的默认档，支持图片和视频输入，推理不能关闭
 
 注意：GLM 不支持 `stream_options` 参数，配置中会自动添加 `unsupported: ["stream_options"]`。
 
@@ -501,14 +497,13 @@ rivet config setup glm --key-env ZHIPU_API_KEY
 rivet config setup mimo --key-env MIMO_API_KEY --default
 ```
 
-小米 MiMo 支持类似 DeepSeek 的前缀缓存策略 `prefixCache: deepseek-native`。内置预设提供 `mimo-v2.6-pro` / `mimo-v2.6-flash`（全模态：图像输入，1M 上下文 / 128K 输出）与在售的 `mimo-v2.5-pro` / `mimo-v2.5`；两款 V2.6 模型可直接用作识图模型。据[小米官方模型列表](https://mimo.mi.com/docs/quick-start/summary/model)，V2.5 Pro / V2.5 将于 2026-10-21 10:00（北京时间）下线，新配置建议直接选 V2.6 档。
+套餐和按量端点都以 `mimo-v2.6-pro` 为默认档，也可以选择 `mimo-v2.6-flash` 与 `mimo-v2.6-pro-ultraspeed`。V2.5 系列仅为旧配置保留。详见[小米模型列表](https://mimo.mi.com/docs/quick-start/summary/model)。
 
 ### MiniMax
 
 **推荐场景**：MiniMax 自有模型接入。
 
-[官方模型列表](https://platform.minimaxi.com/docs/api-reference/models/openai/list-models)列出
-`MiniMax-M3`、`MiniMax-M2.7` 等型号；本文命令示例使用已收录的 M3，内置默认仍为 M2.7。
+默认使用 `MiniMax-M3.1-Flash`，可另选 `MiniMax-M4`、`MiniMax-M4-Highspeed` 或 `MiniMax-M3`。高速版的权限和计费方式见[官方接口说明](https://platform.minimax.cn/docs/api-reference/text-openai-api)。
 
 ```bash
 rivet config setup minimax --key-env MINIMAX_API_KEY
@@ -516,9 +511,9 @@ rivet config setup minimax --key-env MINIMAX_API_KEY
 
 注意：MiniMax 需要过滤 `top_k`、`metadata`、`service_tier`、`cache_control` 参数，配置中已自动处理。
 
-### Codex（GPT-5.6 via ChatGPT 订阅）
+### Codex（ChatGPT 订阅）
 
-**推荐场景**：已订阅 ChatGPT Plus，想用 GPT-5.6 而不想额外付费。
+新连接默认使用 `gpt-6.2-sol`。也可选 `gpt-6.3-astra` 等账号已开放的型号。Codex 使用自己的上下文窗口，手动填写时请参考上表。
 
 **不需要 API Key**，使用 OAuth PKCE 认证：
 
@@ -546,8 +541,8 @@ rivet config setup grok --key-env XAI_API_KEY
 |----|----|
 | Base URL | `https://api.x.ai/v1`（OpenAI Chat Completions 兼容） |
 | 环境变量 | `XAI_API_KEY` |
-| 模型 | `grok-4.6`：500K 上下文，文本+图片输入，最大可见输出 128K |
-| 定价 | 输入 $2 / 输出 $6 每 1M（缓存命中 $0.50；≥200K prompt 时官方费率翻倍） |
+| 模型 | `grok-4.7`（默认）和 `grok-4.6`，500K 上下文，支持文本和图片输入 |
+| 定价 | 标准输入 $2 / 输出 $6 每 1M，缓存命中 $0.50。长上下文价格见 [xAI 文档](https://docs.x.ai/developers/models/grok-4.7) |
 | 推理档 | `reasoning_effort`：`low` / `medium` / `high`（默认）/ `xhigh` |
 
 推理档位映射（天枢内部 `off|low|medium|high|max` → xAI）：

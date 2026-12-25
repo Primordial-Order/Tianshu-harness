@@ -9,6 +9,83 @@ import { DEFAULT_CONFIG } from '../default.js'
 import { migratePresetModelBackfill } from '../preset-model-backfill.js'
 
 describe('provider presets', () => {
+  it('puts each recommended model first for new connections, including both MiMo endpoints', () => {
+    for (const key of providerPresetKeys) {
+      const preset = PROVIDER_PRESETS[key]
+      assert.equal(preset.provider.models[0]?.id, preset.defaultModelId, key)
+    }
+    for (const key of ['mimo', 'mimo-api'] as const) {
+      assert.equal(PROVIDER_PRESETS[key].provider.models[0]?.supportsVideo, true)
+    }
+  })
+
+  it('never appends official models to a renamed endpoint, custom protocol or per-key inventory', () => {
+    const providers = {
+      kimi: { baseUrl: 'https://gateway.example.test/v1', models: [{ id: 'mine' }] },
+      glm: { protocol: 'anthropic', models: [{ id: 'glm-legacy' }] },
+      openai: { models: [], keys: [{ id: 'first', models: [{ id: 'one' }] }] },
+    }
+    const before = structuredClone(providers)
+    assert.equal(migratePresetModelBackfill({ provider: { providers } }), false)
+    assert.deepEqual(providers, before)
+  })
+
+  it('uses the Codex catalog windows for older Sol models as well', () => {
+    const codex = cloneProviderPreset('codex')
+    assert.equal(codex.models.find(m => m.id === 'gpt-6.1-sol')?.contextWindow, 500_000)
+    assert.equal(codex.models.find(m => m.id === 'gpt-5.6-sol')?.contextWindow, 272_000)
+    const sol = PROVIDER_PRESETS.openai.provider.models.find(m => m.id === 'gpt-6.2-sol')!
+    assert.equal(sol.pricing?.input, 2)
+    assert.equal(codex.models.find(m => m.id === sol.id)?.pricing, undefined)
+  })
+
+  it('keeps Claude API IDs separate from proxy IDs and LongCat preview opt-in', () => {
+    const direct = DEFAULT_CONFIG.provider.providers.claude!
+    for (const id of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2']) {
+      const model = direct.models.find(m => m.id === id)
+      assert.equal(model?.supportsVision, true)
+      assert.equal(resolveEffortSupported('claude', direct, model?.capabilities), false)
+      assert.ok(!PROVIDER_PRESETS.ccswitch.provider.models.some(m => m.id === id))
+    }
+    assert.equal(PROVIDER_PRESETS.longcat.defaultModelId, 'LongCat-2.5')
+    assert.ok(PROVIDER_PRESETS.longcat.provider.models.some(m => m.id === 'LongCat-2.6-Flash-Preview'))
+  })
+
+  it('keeps model IDs and context limits scoped to the serving endpoint', () => {
+    const find = (key: keyof typeof PROVIDER_PRESETS, id: string) =>
+      PROVIDER_PRESETS[key].provider.models.find(m => m.id === id)
+    assert.equal(find('openai', 'gpt-6.3-astra')?.contextWindow, 1_050_000)
+    assert.equal(find('codex', 'gpt-6.3-astra')?.contextWindow, 272_000)
+    assert.equal(find('codex', 'gpt-6.2-sol')?.contextWindow, 500_000)
+    assert.equal(find('kimi', 'k3.2-flash')?.supportsVideo, true)
+    assert.ok(!find('kimi', 'kimi-k3.2-flash'))
+    assert.ok(find('volc', 'doubao-seed-2-2-turbo-261215'))
+    assert.ok(!find('volc', 'doubao-seed-2.2-turbo'))
+    for (const key of ['volc-plan', 'volc-plan-anthropic'] as const) {
+      assert.equal(find(key, 'doubao-seed-2.2-turbo')?.pricing?.input, 0)
+      assert.equal(find(key, 'kimi-k3.2-flash')?.capabilities?.effortFormat, 'none')
+      assert.ok(!find(key, 'doubao-seed-2-2-turbo-261215'))
+    }
+    assert.ok(find('openrouter', 'anthropic/claude-sonnet-5.6'))
+    assert.ok(find('opencode-go-anthropic', 'qwen4-max'))
+    assert.ok(!find('opencode-go', 'qwen4-max'))
+    assert.equal(find('opencode-go', 'deepseek-v4.1-flash')?.supportsVision, true)
+    assert.ok(find('siliconflow', 'deepseek-ai/DeepSeek-V4.1-Flash'))
+  })
+
+  it('backfills the complete model including protocol and video without sharing nested settings', () => {
+    const kimi = cloneProviderPreset('kimi')
+    const model = kimi.models.find(m => m.id === 'k3')!
+    kimi.models = []
+    const raw = { provider: { providers: { kimi } } }
+    assert.ok(migratePresetModelBackfill(raw))
+    assert.deepEqual(kimi.models.find(m => m.id === 'k3'), model)
+    const flash = kimi.models.find(m => m.id === 'k3.2-flash')!
+    assert.equal(flash.capabilities?.effortCap?.off, 'low')
+    assert.notEqual(flash.capabilities, PROVIDER_PRESETS.kimi.provider.models.find(m => m.id === flash.id)?.capabilities)
+    assert.equal(migratePresetModelBackfill(raw), false)
+  })
+
   it('contains required built-in provider modes', () => {
     assert.deepEqual([...providerPresetKeys].sort(), ['agnes', 'ccswitch', 'codex', 'dashscope', 'deepseek', 'gemini', 'glm', 'grok', 'kimi', 'longcat', 'mimo', 'mimo-api', 'minimax', 'ollama', 'openai', 'opencode-go', 'opencode-go-anthropic', 'openrouter', 'relay', 'siliconflow', 'stepfun', 'volc', 'volc-plan', 'volc-plan-anthropic', 'zhipu-vision'].sort())
   })
@@ -85,11 +162,12 @@ describe('provider presets', () => {
     assert.ok(alias.aliases.includes('grok'), '短名 grok 应归一为 grok-4.6')
   })
 
-  it('codex preset uses OAuth and gpt-6.1-sol', () => {
+  it('codex preset uses OAuth and retains earlier Sol releases', () => {
     const codex = cloneProviderPreset('codex')
     assert.deepEqual(codex.auth, { type: 'oauth', provider: 'codex' })
     assert.equal(codex.capabilities.cacheControl, true)
-    assert.equal(codex.models[0]?.id, 'gpt-6.1-sol')
+    assert.equal(codex.models[0]?.id, 'gpt-6.2-sol')
+    assert.ok(codex.models.some(m => m.id === 'gpt-6.1-sol'))
     assert.ok(codex.models.some(m => m.id === 'gpt-5.6-sol'), '上代 5.6-sol 保留在列（codex 后端仍 200，2026-10-02 实测）')
   })
 
@@ -184,11 +262,11 @@ describe('provider presets', () => {
   // 用户在预设卡填的开放平台 Key 拿不到内置模型，反之亦然。以官方 Kimi Code 文档为准
   // （kimi.com/code/docs/kimi-code/models.html：Base URL api.kimi.com/coding/v1；
   // CLI/VS Code/桌面端/第三方工具请求均计入 Kimi 会员共享额度）。
-  it('kimi 预设：Kimi Code 订阅额度标记 + 官方 4 个模型 ID', () => {
+  it('kimi 预设保留订阅额度和旧 ID，补入 K3.1 Pro 与 K3.2 Flash', () => {
     const kimi = cloneProviderPreset('kimi')
     assert.equal(kimi.baseUrl, 'https://api.kimi.com/coding/v1')
     assert.equal(kimi.apiKeyEnv, 'KIMI_API_KEY')
-    assert.equal(PROVIDER_PRESETS.kimi.defaultModelId, 'k3')
+    assert.equal(PROVIDER_PRESETS.kimi.defaultModelId, 'k3.1-pro')
     assert.equal(PROVIDER_PRESETS.kimi.keyUrl, 'https://www.kimi.com/code/console', 'Key 在 Kimi Code 控制台创建，不是开放平台')
     // 订阅额度标记：label/description 明示「Kimi Code 会员订阅额度」
     assert.match(PROVIDER_PRESETS.kimi.label, /Kimi Code/)
@@ -196,8 +274,8 @@ describe('provider presets', () => {
     assert.match(PROVIDER_PRESETS.kimi.description, /与 Kimi 会员共享/)
     assert.deepEqual(
       kimi.models.map(m => m.id),
-      ['k3', 'k3-256k', 'kimi-for-coding', 'kimi-for-coding-highspeed'],
-      '官方模型页列 4 个模型 ID',
+      ['k3.1-pro', 'k3', 'k3-256k', 'kimi-for-coding', 'kimi-for-coding-highspeed', 'k3.1-pro-highspeed', 'k3.2-flash'],
+      'Kimi Code 订阅端点的 7 个 ID',
     )
     const k3 = kimi.models.find(m => m.id === 'k3')
     assert.ok(k3, 'k3 必须在 kimi 预设模型列表')
@@ -207,7 +285,7 @@ describe('provider presets', () => {
     assert.equal(k3.supportsVision, true, '官方多模态：图片+视频输入（schema 只建模图片）')
     assert.equal(k3.supportsVideo, true, '官方多模态：视频输入声明')
     assert.deepEqual(k3.pricing, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, 'Kimi Code 会员订阅额度：不按 token 计费')
-    // 官方 4 个模型 ID 里的 k3-256k：256K 上下文省额度版，k3（1M）消耗约为其两倍。
+    // k3-256k 是 256K 上下文省额度版。
     const budget = kimi.models.find(m => m.id === 'k3-256k')
     assert.ok(budget, 'k3-256k 必须在 kimi 预设模型列表（官方 256K 省额度版）')
     assert.equal(budget.contextWindow, 262_144)
@@ -250,7 +328,7 @@ describe('provider presets', () => {
     const provider = preset.provider
     assert.equal(preset.defaultModelId, 'MiniMax-M3.1-Flash')
     assert.equal(provider.baseUrl, 'https://api.minimax.io/v1')
-    assert.deepEqual(provider.models.map(model => model.id), ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3'])
+    assert.deepEqual(provider.models.map(model => model.id), ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3', 'MiniMax-M4-Highspeed'])
 
     const flash = provider.models[0]!
     assert.equal(flash.contextWindow, 1_000_000)
@@ -314,8 +392,8 @@ describe('migratePresetModelBackfill', () => {
     const changed = migratePresetModelBackfill(raw)
     assert.equal(changed, true)
     const models = (raw as { provider: { providers: { glm: { models: Array<{ id: string; supportsVision?: boolean }> } } } }).provider.providers.glm.models
-    assert.deepEqual(models.map(m => m.id), ['glm-5.2', 'glm-5.3', 'glm-5.3-flash'])
-    assert.equal(models[2]?.supportsVision, true, 'glm-5.3-flash carries vision')
+    assert.deepEqual(models.map(m => m.id), ['glm-5.2', 'glm-5.4', 'glm-5.3', 'glm-5.3-flash'])
+    assert.equal(models.find(m => m.id === 'glm-5.3-flash')?.supportsVision, true, 'glm-5.3-flash carries vision')
     // 幂等
     assert.equal(migratePresetModelBackfill(raw), false)
   })
@@ -378,7 +456,7 @@ describe('stepfun preset (阶跃星辰 StepFun)', () => {
 
   it('fleet 只收规格完整的型号——未公布最大输出的型号不入预设（否则向导掉进模型补参）', () => {
     const stepfun = cloneProviderPreset('stepfun')
-    assert.deepEqual(stepfun.models.map(m => m.id), ['step-5-preview'])
+    assert.deepEqual(stepfun.models.map(m => m.id), ['step-5', 'step-5-preview'])
     // step-3.7-flash / step-3.5-flash 官方只公布了上下文与定价，没公布最大输出：
     // 省略 maxTokens 会让 /connect 向导判成「元数据不全」，把用户拖进「模型补参」
     // 表单（预设的价值正是免填）。这条守卫防止未来有人随手把它们加回来。
@@ -390,7 +468,7 @@ describe('stepfun preset (阶跃星辰 StepFun)', () => {
 
   it('defaultModelId 是 fleet 成员；keyUrl 指向开放平台的接口密钥页', () => {
     const preset = PROVIDER_PRESETS.stepfun
-    assert.equal(preset.defaultModelId, 'step-5-preview')
+    assert.equal(preset.defaultModelId, 'step-5')
     assert.ok(
       preset.provider.models.some(m => m.id === preset.defaultModelId),
       '默认档必须在 fleet 里（否则首轮就发一个列表外的 id）',
@@ -631,11 +709,12 @@ describe('gemini preset (Google Gemini 原生协议, issue #339)', () => {
     assert.equal(preset.provider.capabilities?.prefixCache, 'none', '原生协议没有 explicit-breakpoint 缓存，不得假装复用')
   })
 
-  it('默认档 gemini-3.8-flash 排 fleet 首位，全模型 ctx/max 齐全', () => {
+  it('默认档 gemini-helium 排首位，保留 3.x，全模型 ctx/max 齐全', () => {
     const preset = PROVIDER_PRESETS.gemini
-    assert.equal(preset.defaultModelId, 'gemini-3.8-flash')
+    assert.equal(preset.defaultModelId, 'gemini-helium')
     const ids = preset.provider.models.map(m => m.id)
-    assert.equal(ids[0], 'gemini-3.8-flash', '默认档排首位（向导按此顺序展示）')
+    assert.equal(ids[0], 'gemini-helium', '默认档排首位（向导按此顺序展示）')
+    assert.ok(ids.includes('gemini-3.8-flash'))
     for (const m of preset.provider.models) {
       assert.ok(m.contextWindow !== undefined, `${m.id} 缺 ctx 会被向导拖进补参`)
       assert.ok(m.maxTokens !== undefined, `${m.id} 缺 max 会被向导拖进补参`)

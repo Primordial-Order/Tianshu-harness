@@ -194,7 +194,7 @@ async function cmdAdd(args: string[], io: ProviderCliIO): Promise<void> {
     const report = await probeProvider({ baseUrl, apiKey: key, protocol, providerName: name, ...network })
     for (const line of formatProbeSummary(report)) out(io, `  ${line}`)
     if (report.models.length > 0) {
-      const { models: descriptors, notes } = toModelDescriptors(matchModelIds(report.models, aliasTableWithProbeInfos(report.modelInfos)))
+      const { models: descriptors, notes } = toModelDescriptors(matchModelIds(report.models, aliasTableWithProbeInfos(report.modelInfos, name)))
       models = descriptors
       for (const note of notes) err(io, note)
       // issue #153 —— 档位能不能发出去取决于 provider **名**解析出的能力，注册前先说清楚。
@@ -249,7 +249,7 @@ async function cmdModels(args: string[], io: ProviderCliIO): Promise<void> {
     exit(io, 1)
     return
   }
-  const { models, notes } = toModelDescriptors(matchModelIds(report.models, aliasTableWithProbeInfos(report.modelInfos)))
+  const { models, notes } = toModelDescriptors(matchModelIds(report.models, aliasTableWithProbeInfos(report.modelInfos, name)))
   for (const note of notes) err(io, note)
   // issue #153 —— 这里多半是「把 snippet 贴回配置」之前，正好提醒档位通道缺失。
   for (const note of effortChannelNotes(name, models, provider.capabilities)) err(io, note)

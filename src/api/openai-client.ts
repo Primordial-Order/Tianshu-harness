@@ -585,7 +585,7 @@ export class OpenAIClient implements StreamClient {
       stream: true,
     }
 
-    // MiMo API uses max_completion_tokens, standard OpenAI uses max_tokens
+    // The provider catalog selects the output limit field for each endpoint.
     const wireMaxTokens = this.capOutputTokens(request.max_tokens ?? this.config.maxTokens)
     if (this.config.useMaxCompletionTokens) {
       body.max_completion_tokens = wireMaxTokens
