@@ -13,6 +13,11 @@ export interface UIRecordInput {
   input?: Record<string, unknown>
   rawPath?: string
   isError?: boolean
+  partial?: boolean
+  factLabel?: string
+  summaryOnly?: boolean
+  standalone?: boolean
+  segmentStart?: boolean
   boundary?: 'compact' | 'resume' | 'rewind' | 'fork' | 'import'
 }
 export interface UIRecord extends UIRecordInput { id: number; time: number; sourcePath?: string }
@@ -58,6 +63,35 @@ export class UIHistory {
   private cache = new Map<number, UIRecord[]>()
   private memory: UIRecord[] = []
   private size = 0
+  private attention?: number
+  private readonly segments: number[] = []
+  private indexRecord(record: UIRecord): void {
+    if (record.kind === 'boundary' && record.boundary) {
+      this.segments.length = 0
+      this.attention = undefined
+      return
+    }
+    if (record.kind === 'error' || record.isError || record.partial) this.attention = this.size
+    if (record.kind === 'tool' && record.segmentStart) {
+      if (!this.path && this.segments.length >= PAGE * 2) this.segments.shift()
+      this.segments.push(this.size)
+    }
+  }
+  private available(index: number | undefined): number | undefined {
+    return index !== undefined && (index < this.persistedSize || index >= this.size - this.memory.length) ? index : undefined
+  }
+  get latestAttention(): number | undefined { return this.available(this.attention) }
+  adjacentSegment(index: number, direction: -1 | 1): number | undefined {
+    let lo = 0, hi = this.segments.length
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2)
+      if (this.segments[mid]! < index || (direction === 1 && this.segments[mid] === index)) lo = mid + 1
+      else hi = mid
+    }
+    // When the first screen already shows every group, '[' still reaches the newest one.
+    const cursor = direction === -1 ? lo - 1 : lo
+    return this.available(this.segments[cursor]) ?? this.available(direction === -1 ? this.segments.at(-1) : this.segments[0])
+  }
   private bytes = 0
   private sequence = 0
   private failure = ''
@@ -75,7 +109,11 @@ export class UIHistory {
       const accept = (line: Buffer, bytes: number): void => {
         if (h.size % PAGE === 0) h.offsets.push(offset)
         offset += bytes
-        try { h.sequence = Math.max(h.sequence, parseHistoryRow(line.toString('utf8')).id) }
+        try {
+          const record = parseHistoryRow(line.toString('utf8'))
+          h.sequence = Math.max(h.sequence, record.id)
+          h.indexRecord(record)
+        }
         catch { h.failure = '部分历史记录损坏或不完整，已保留不可用占位' }
         h.size++
       }
@@ -128,6 +166,7 @@ export class UIHistory {
     this.memory.push(record)
     if (this.memory.length > PAGE * 2) this.memory.shift()
     this.cache.delete(Math.floor(this.size / PAGE))
+    this.indexRecord(record)
     this.size++
     return record
   }

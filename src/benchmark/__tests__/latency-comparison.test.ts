@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { observeReads } from '../exploration.js'
 import { reasoningPairEligibility, summarizeLatencyTrials, type LatencyTrial } from '../latency-comparison.js'
 
 function complete(): LatencyTrial[] {
@@ -10,6 +11,46 @@ function complete(): LatencyTrial[] {
       { cacheGenerationId: 'g1', input: 100, cacheRead: 98 }],
   })))).flat(2)
 }
+
+test('read gates need repeatable verified gains and cannot promote offline, incomplete or mismatched pairs', () => {
+  const rows: LatencyTrial[] = complete()
+  for (const row of rows) {
+    row.experiment = 'parallel'
+    row.mode = 'live'
+    row.snapshot = row.taskId + row.repeat
+    row.build = 'build-a'
+    row.durationMs = 1500
+    if (row.tags.includes('simple')) row.tags.push('independent')
+    if (row.arm === 'baseline') row.observations.push({ ...row.observations[1]! }, { ...row.observations[1]! })
+    row.result = { status: 'passed', verification: { source: 'read-scenario', state: 'passed' },
+      metrics: { costUsd: 0.01, retries: 0, exploration: { ...observeReads([], ''), readCalls: 3, knownFiles: 3 } },
+      session: { model: row.model, cache: { requests: row.observations.length } } }
+  }
+  const summary = summarizeLatencyTrials(rows)
+  assert.deepEqual(summary.reasons, [])
+  assert.equal(summary.reads?.candidate.passAll3, 20)
+  assert.equal(summary.reads?.candidate.passAt3, 20)
+  assert.equal(summary.reads?.requestReduction, 0.5)
+  assert.equal(summary.reads?.candidate.priced, 60)
+  const candidate = rows.find(r => r.arm === 'candidate')!
+  candidate.mode = 'offline'
+  assert.equal(summarizeLatencyTrials(rows).eligibleForDefault, false)
+  candidate.mode = 'live'
+  candidate.snapshot = 'different'
+  assert.ok(summarizeLatencyTrials(rows).reasons.includes('read_pair_mismatch'))
+  candidate.result.verification!.state = 'unverified'
+  candidate.result.metrics!.exploration!.writes++
+  const rejected = summarizeLatencyTrials(rows)
+  assert.ok(rejected.reasons.includes('read_evidence_incomplete'))
+  assert.equal(rejected.reads?.candidate.passAll3, 19)
+  assert.equal(rejected.reads?.candidate.passAt3, 20)
+  assert.ok(rejected.reasons.includes('read_stability_regression'))
+  for (const r of rows) if (r.arm === 'candidate') {
+    r.observations.push({ ...r.observations[1]! }, { ...r.observations[1]! })
+    r.result.session!.cache!.requests = 4
+  }
+  assert.ok(summarizeLatencyTrials(rows).reasons.includes('request_reduction_below_25_percent'))
+})
 
 test('only a complete reviewed trial with genuine wire contrast can meet the release gates', () => {
   assert.equal(reasoningPairEligibility([{ effort: 'high' }], [{ effort: 'high' }]), 'wire_equivalent')

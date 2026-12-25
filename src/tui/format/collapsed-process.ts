@@ -8,6 +8,8 @@ import { formatCollapsedGroup, type CollapsedReadSearchGroup } from './collapsed
 import { formatCollapsedBashGroup, type CollapsedBashGroup } from './collapsed-bash.js'
 import { EXPAND_HINT } from '../truncation-marker.js'
 
+export const PROCESS_TOOL_LIMIT = 16
+
 export type CollapsedProcessSegment =
   | { kind: 'read-search'; group: CollapsedReadSearchGroup }
   | { kind: 'bash'; group: CollapsedBashGroup }
@@ -31,6 +33,26 @@ export interface FormatCollapsedProcessInput {
 export function collapsedProcessToolCount(process: CollapsedProcessGroup): number {
   return [...process.readGroups.flatMap(group => group.entries), ...process.bashGroups.flatMap(group => group.entries)]
     .filter(entry => entry.completed).length
+}
+
+function sharedDirectory(process: CollapsedProcessGroup, cwd?: string): string | undefined {
+  const root = cwd?.replace(/\\/g, '/').replace(/\/+$/, '')
+  let dir: string | undefined
+  for (const entry of process.readGroups.flatMap(g => g.entries)) {
+    if (!entry.completed || entry.kind !== 'read') continue
+    const paths = entry.input.file_paths ?? [entry.input.file_path]
+    if (!Array.isArray(paths)) return
+    for (const item of paths) {
+      if (typeof item !== 'string' || /[\x00-\x1f\x7f]/.test(item)) return
+      const path = item.replace(/\\/g, '/')
+      const local = root && path.startsWith(root + '/') ? path.slice(root.length + 1) : path.replace(/^\.\//, '')
+      if (/^(?:\/|[a-z]:)/i.test(local) || local.split('/').includes('..') || !local.includes('/')) return
+      const next = local.slice(0, local.lastIndexOf('/'))
+      if (dir !== undefined && dir !== next) return
+      dir = next
+    }
+  }
+  return dir
 }
 
 export function formatCollapsedProcess(input: FormatCollapsedProcessInput): string[] {
@@ -68,7 +90,8 @@ export function formatCollapsedProcess(input: FormatCollapsedProcessInput): stri
   // 列数不足时按信息层次精简，避免把「命令 6」裁成半句话。
   const width = collapsedTitleColumns(input.columns, hint) - 1
   const wide = { ambiguousAsWide: ambiguousWideEnabled() }
-  const label = [full, `${counts} · ${elapsed}`, counts].find(
+  const dir = sharedDirectory(process, input.cwd)
+  const label = [...(dir ? [full + ' · ' + dir] : []), full, `${counts} · ${elapsed}`, counts].find(
     text => displayWidth(`${glyph} ${text}`, wide) <= width,
   ) ?? `${tools} 项`
   const summary = color(glyph, theme.success) + ' ' + color(label, theme.muted)

@@ -394,6 +394,19 @@ test('app opens settled bash, ordinary and read/search details by actual recency
   assert.ok(pagerText(app).includes('OLDEST_READ'), 'read/search was settled first')
 })
 
+test('live status distinguishes model delay, retry and actual output', t => {
+  const { app } = classicApp()
+  t.after(() => app.dispose())
+  const live = captureLive(app)
+  const row = () => { live.render(); return plain(live.lines().map(l => l.text).join('\n')) }
+  app.callbacks.onPhaseChange?.('working')
+  assert.match(row(), /等待模型响应/)
+  app.callbacks.onModelRetry?.({ attempt: 1, maxAttempts: 3, nextDelayMs: 10_000 })
+  assert.match(row(), /等待模型重试/)
+  app.callbacks.onTextDelta('hello')
+  assert.doesNotMatch(row(), /等待模型(响应|重试)/)
+})
+
 test('default pending cards hide raw output tails and suppress the duplicate activity spinner', t => {
   const { app } = classicApp()
   t.after(() => app.dispose())

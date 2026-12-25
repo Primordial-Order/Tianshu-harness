@@ -64,6 +64,7 @@ const EFFORT_DESCRIPTIONS = {
   max: '深度推理，适合架构设计、安全审查和根因排查。',
 }
 import { maybePrintStaticPromptCacheWarning } from './cli/prompt-version-warning.js'
+import { flushCliOutput } from './cli/flush-output.js'
 import { HELP_TEXT } from './cli/help-text.js'
 import { formatVersionLine } from './cli/version.js'
 import { detectTerminalProfile, setActiveTerminalProfile } from './tui/terminal-profile.js'
@@ -166,10 +167,12 @@ const args = process.argv.slice(2)
 // （src/cli/entry.ts）共用 cli/help-text.ts / cli/version.ts 两个叶子事实源。
 if (args.includes('--help') || args.includes('-h')) {
   process.stdout.write(HELP_TEXT)
+  await flushCliOutput()
   process.exit(0)
 }
 if (args.includes('--version') || args.includes('-v')) {
   process.stdout.write(formatVersionLine())
+  await flushCliOutput()
   process.exit(0)
 }
 
@@ -364,7 +367,23 @@ async function main() {
     const handoff = parsed.prompt?.trim().startsWith('/handoff')
       ? prepareHeadlessHandoff(parsed, process.cwd(), getOrCreateSessionId()) : undefined
     if (handoff?.text !== undefined) {
+      if (parsed.resultDetails) {
+        const message = handoff.text
+        const output = await runHeadless({
+          prompt: parsed.prompt!, json: parsed.json, streamJson: parsed.streamJson, resultDetails: true,
+          sessionId: handoff.sessionId, model: 'local', createAgent: () => ({
+            run: async (_prompt: string, cb: import('./agent/loop-types.js').AgentCallbacks) => {
+              cb.onTextDelta(message)
+              cb.onTurnComplete({ input_tokens: 0, output_tokens: 0 }, 0, true)
+            },
+          }),
+        })
+        if (output.stdout) process.stdout.write(output.stdout + '\n')
+        await flushCliOutput()
+        process.exit(output.exitCode)
+      }
       process.stdout.write((parsed.json || parsed.streamJson ? JSON.stringify({ success: true, text: handoff.text, sessionId: handoff.sessionId, usage: { input_tokens: 0, output_tokens: 0 } }) : handoff.text) + '\n')
+      await flushCliOutput()
       process.exit(0)
     }
     // Goal mode drives the same AgentLoop + GoalTracker as the TUI /goal command;
@@ -532,6 +551,9 @@ async function main() {
       prompt: effectivePrompt,
       json: parsed.json,
       streamJson: parsed.streamJson,
+      resultDetails: parsed.resultDetails,
+      finalize: handoff?.request ? () => finishHeadlessHandoff(handoff.request!) : undefined,
+      goalAchieved: parsed.goal ? () => !!goalTrackerRef.current?.isGoalAchieved() : undefined,
       sessionId,
       model: model.id,
       eventSink: eventStream?.sink,
@@ -698,7 +720,6 @@ async function main() {
       try { await eventStream?.close() } finally { await headlessLedger.shutdownFlush() }
     })
 
-    if (handoff?.request) finishHeadlessHandoff(handoff.request, result)
     if (result.stdout) process.stdout.write(result.stdout + '\n')
     else if (result.json) process.stdout.write(JSON.stringify(result.json) + '\n')
     // 失败诊断走 stderr——与 stdout 分流，不干扰 --json / --stream-json 的机器消费。
@@ -717,7 +738,7 @@ async function main() {
       })
     }
     const exitCode = parsed.goal
-      ? (goalTrackerRef.current?.isGoalAchieved() ? 0 : 1)
+      ? (goalTrackerRef.current?.isGoalAchieved() ? (parsed.resultDetails ? result.exitCode : 0) : 1)
       : result.exitCode
     // 无头一次性进程：stdio MCP 子进程会挂住事件循环——退出前显式拆掉
     // （交互路径的等价收尾挂在 shutdown handler 上，无头分支不走那条路）。
@@ -732,6 +753,7 @@ async function main() {
         new Promise<void>(resolve => setTimeout(resolve, 3000).unref?.()),
       ])
     } catch { /* best-effort */ }
+    await flushCliOutput()
     process.exit(exitCode)
   }
 

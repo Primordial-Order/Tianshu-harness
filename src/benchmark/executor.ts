@@ -2,10 +2,14 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { parseUsageRows, aggregateUsageRows } from '../cache/usage-aggregator.js'
-import type { BenchmarkFailure, BenchmarkMetrics, BenchmarkSessionData, BenchmarkStatus, TaskDefinition } from './types.js'
+import { observeReads, summarizeAdvisories } from './exploration.js'
+import { parseBenchmarkEvents, verifyRecording, type RecordingCheck } from './evidence.js'
+import type { Verification, BenchmarkFailure, BenchmarkMetrics, BenchmarkSessionData, BenchmarkStatus, TaskDefinition } from './types.js'
 
 export interface BenchmarkExecutionResult {
   status: BenchmarkStatus
+  executed?: boolean
+  verification?: Verification
   metrics?: Partial<BenchmarkMetrics>
   failures?: BenchmarkFailure[]
   /** Harvested session telemetry (speculationStats / provider-dimension cache rows).
@@ -22,6 +26,9 @@ export interface RivetCliBenchmarkExecutorOptions {
   entryPoint: string
   allowWriteTools?: boolean
   env?: NodeJS.ProcessEnv
+  resultDetails?: boolean
+  grade?: RecordingCheck
+  expectPartial?: boolean
   /** Pinned provider for the spawned CLI（透传 `--provider`）。2026-08-07 前
    *  这个值只写进报告字段、不进子进程——spark vs 官方对照因此不可复现。 */
   provider?: string
@@ -112,6 +119,8 @@ async function runShellCommand(command: string, cwd: string, timeoutMs: number, 
 function failure(className: string, message: string): BenchmarkExecutionResult {
   return {
     status: 'failed',
+    executed: className.startsWith('verification_'),
+    verification: { state: 'failed', source: className, reason: message.slice(0, 200) },
     failures: [{ class: className, message: message.slice(0, 1000) }],
   }
 }
@@ -128,6 +137,7 @@ function numberAt(value: unknown, keys: string[]): number | undefined {
 
 /** Parse Tianshu's stable headless NDJSON stream without coupling to AgentLoop. */
 export function summarizeStreamJson(stdout: string): StreamSummary {
+  let retries: number | undefined
   let turns = 0
   let toolCalls = 0
   let usage: unknown
@@ -144,6 +154,7 @@ export function summarizeStreamJson(stdout: string): StreamSummary {
       }
       if (event.type === 'result') {
         usage = event.usage ?? usage
+        retries = numberAt(event.outcome, ['modelRetries'])
         if (event.is_error === true) resultError = typeof event.result === 'string' ? event.result : 'Agent reported an error'
       }
       if (event.type === 'error') resultError = typeof event.error === 'string' ? event.error : 'Agent reported an error'
@@ -156,7 +167,8 @@ export function summarizeStreamJson(stdout: string): StreamSummary {
   const inputTokens = numberAt(usage, ['inputTokens', 'input_tokens'])
   const cacheReadTokens = numberAt(usage, ['cacheReadInputTokens', 'cache_read_input_tokens'])
   const costUsd = numberAt(usage, ['costUsd', 'cost_usd'])
-  const cacheHitRate = inputTokens && inputTokens > 0 && cacheReadTokens !== undefined
+  const cacheKnown = !(usage as { estimated?: boolean } | undefined)?.estimated && !numberAt((usage as { cacheCoverage?: unknown })?.cacheCoverage, ['unknown'])
+  const cacheHitRate = cacheKnown && inputTokens && inputTokens > 0 && cacheReadTokens !== undefined && cacheReadTokens >= 0 && cacheReadTokens <= inputTokens
     ? Math.min(1, Math.max(0, cacheReadTokens / inputTokens))
     : undefined
 
@@ -164,9 +176,9 @@ export function summarizeStreamJson(stdout: string): StreamSummary {
     metrics: {
       turns,
       toolCalls,
-      retries: 0,
+      ...(retries !== undefined && Number.isInteger(retries) && retries >= 0 ? { retries } : {}),
       ...(cacheHitRate !== undefined ? { cacheHitRate } : {}),
-      ...(costUsd !== undefined ? { costUsd } : {}),
+      ...(costUsd !== undefined && costUsd >= 0 ? { costUsd } : {}),
     },
     ...(resultError ? { resultError } : {}),
   }
@@ -215,6 +227,10 @@ export function harvestSessionData(sessionDir: string): BenchmarkSessionData | u
 
     const session: BenchmarkSessionData = { sessionId: best.id }
     if (typeof best.meta.model === 'string' && best.meta.model) session.model = best.meta.model
+    try {
+      const counters = summarizeAdvisories(readFileSync(join(sessionDir, best.id, 'sensorium.jsonl'), 'utf8'))
+      if (counters) session.advisories = counters
+    } catch { /* telemetry is optional */ }
     const spec = best.meta.speculationStats
     if (spec && typeof spec === 'object' && !Array.isArray(spec)) {
       session.speculationStats = spec as BenchmarkSessionData['speculationStats']
@@ -231,6 +247,8 @@ export function harvestSessionData(sessionDir: string): BenchmarkSessionData | u
         const agg = aggregateUsageRows(rows)
         session.cache = {
           requests: agg.totals.requests,
+          sidePathRequests: agg.totals.sidePathRequests,
+          retryRequests: agg.totals.retryRequests ?? 0,
           input: agg.totals.input,
           cacheRead: agg.totals.cacheRead,
           hitRatePct: agg.totals.hitRate,
@@ -277,14 +295,20 @@ export function createRivetCliBenchmarkExecutor(options: RivetCliBenchmarkExecut
       }
 
       const args = buildAgentArgs(options.entryPoint, task.prompt, options)
+      if (options.resultDetails) args.push('--result-details')
       const agent = await runProcess(process.execPath, args, options.cwd, task.timeoutMs, env)
       const summary = summarizeStreamJson(agent.stdout)
+      const events = parseBenchmarkEvents(agent.stdout)
+      if (options.resultDetails && events.length) summary.metrics.exploration = observeReads(events, task.prompt)
       // Harvest regardless of pass/fail — hit-rate data from failed runs is
       // still evidence (and failures are exactly where observe data matters).
       const session = sessionDir ? harvestSessionData(sessionDir) : undefined
       const sessionField = session ? { session } : {}
       if (agent.timedOut) return { ...failure('agent_timeout', `Agent timed out after ${task.timeoutMs}ms`), metrics: summary.metrics, ...sessionField }
-      if (agent.exitCode !== 0 || summary.resultError) {
+      const evidence = verifyRecording(events, task.check, options.grade)
+      const negativeProbe = (options.grade && options.expectPartial) || task.check === 'provider_error' || task.check === 'test_diagnosis'
+      const expectedError = negativeProbe && evidence.state === 'passed' && agent.exitCode === 1
+      if (!expectedError && (agent.exitCode !== 0 || summary.resultError || negativeProbe && evidence.state === 'passed')) {
         return {
           ...failure('agent_failed', summary.resultError ?? `Agent exited with ${agent.exitCode}: ${agent.stderr || agent.stdout}`),
           metrics: summary.metrics,
@@ -292,6 +316,9 @@ export function createRivetCliBenchmarkExecutor(options: RivetCliBenchmarkExecut
         }
       }
 
+      if (evidence.state === 'failed') {
+        return { ...failure('verification_failed', evidence.reason!), verification: evidence, metrics: summary.metrics, ...sessionField }
+      }
       for (const command of task.successCommands) {
         const result = await runShellCommand(command, options.cwd, task.timeoutMs, env)
         if (result.timedOut) return { ...failure('verification_timeout', `Verification command timed out: ${command}`), metrics: summary.metrics, ...sessionField }
@@ -304,7 +331,12 @@ export function createRivetCliBenchmarkExecutor(options: RivetCliBenchmarkExecut
         }
       }
 
-      return { status: 'passed', metrics: summary.metrics, ...sessionField }
+      const verification: Verification = task.successCommands.length && !task.check && !options.grade
+        ? { state: 'passed', source: 'commands' } : evidence
+      return {
+        status: verification.state === 'passed' ? 'passed' : 'blocked',
+        verification, executed: true, metrics: summary.metrics, ...sessionField,
+      }
     },
   }
 }

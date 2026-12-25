@@ -11,7 +11,8 @@ export function computeMatrixRow(
   model: string,
   suiteId: string,
 ): CapabilityMatrixRow {
-  const passed = runs.filter(r => r.status === 'passed').length
+  const legacy = runs.every(r => !r.verification)
+  const passed = runs.filter(r => r.status === 'passed' && (legacy || r.verification?.state === 'passed')).length
   const failed = runs.filter(r => r.status === 'failed').length
   const blocked = runs.filter(r => r.status === 'blocked').length
   const total = runs.length
@@ -29,8 +30,8 @@ export function computeMatrixRow(
   const medianToolCalls = computeMedian(toolCalls)
 
   // average cost
-  const totalCost = runs.reduce((sum, r) => sum + (r.metrics.costUsd ?? 0), 0)
-  const averageCostUsd = total > 0 ? totalCost / total : 0
+  const costs = runs.flatMap(r => r.metrics.costUsd === undefined ? [] : [r.metrics.costUsd])
+  const averageCostUsd = costs.length ? costs.reduce((a, b) => a + b, 0) / costs.length : null
 
   return {
     provider,
@@ -43,7 +44,10 @@ export function computeMatrixRow(
     passRate: total > 0 ? passed / total : 0,
     medianTurns,
     medianToolCalls,
-    averageCostUsd: Math.round(averageCostUsd * 10000) / 10000,
+    averageCostUsd: averageCostUsd === null ? (total ? null : 0) : Math.round(averageCostUsd * 1000000) / 1000000,
+    pricedRuns: costs.length, legacy,
+    executions: runs.filter(r => r.executed).length,
+    unverified: runs.filter(r => r.verification?.state === 'unverified' && r.executed).length,
   }
 }
 
@@ -68,7 +72,7 @@ export function generateReportFromStore(
   // Group runs by (provider, model)
   const groups = new Map<string, BenchmarkRun[]>()
   for (const run of runs) {
-    const key = `${run.provider}\x00${run.model}`
+    const key = `${run.provider}\x00${run.model}\x00${run.verification ? 'verified' : 'legacy'}`
     const existing = groups.get(key)
     if (existing) {
       existing.push(run)
@@ -93,6 +97,31 @@ export function generateReportFromStore(
  */
 export function renderSessionSections(runs: BenchmarkRun[]): string {
   const parts: string[] = []
+
+  const measured = runs.filter(r => r.verification && r.verification.source !== 'dry-run')
+  if (measured.length) {
+    const retries = measured.flatMap(r => r.metrics.retries ?? [])
+    const cache = measured.flatMap(r => r.session?.cache ?? [])
+    const reads = measured.flatMap(r => r.metrics.exploration ?? [])
+    const advice = measured.flatMap(r => r.session?.advisories ?? [])
+    const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
+    const total = (values: number[]) => values.length ? sum(values) : '—'
+    parts.push('', '## Execution observations', '',
+      '- Model retries ' + total(retries) + ' (coverage ' + retries.length + '/' + measured.length + ')')
+    if (cache.length) parts.push('- Main requests ' + total(cache.map(c => c.requests)) +
+      ', side paths ' + total(cache.flatMap(c => c.sidePathRequests ?? [])) +
+      ', retry rows ' + total(cache.flatMap(c => c.retryRequests ?? [])) + ' (logs ' + cache.length + '/' + measured.length + ')')
+    if (reads.length) parts.push('- Read calls ' + sum(reads.map(r => r.readCalls)) +
+      ', consecutive known-path pairs ' + sum(reads.map(r => r.serialPairs)) + ', rereads ' + sum(reads.map(r => r.rereads)) +
+      ', failed items ' + sum(reads.map(r => r.failedItems)) + ', skipped ' + sum(reads.map(r => r.skippedItems)) +
+      ', missing receipts ' + sum(reads.map(r => r.missingReceipts)) + ' (events ' + reads.length + '/' + measured.length + ')')
+    if (advice.length) {
+      const adopted = sum(advice.map(a => a.adopted)), holdout = sum(advice.map(a => a.holdoutAdopted))
+      parts.push('- Delivered prompts with matching follow-up ' + adopted + '/' + (adopted + sum(advice.map(a => a.ignored))) +
+        ', holdout ' + holdout + '/' + (holdout + sum(advice.map(a => a.holdoutIgnored))) +
+        ', unresolved ' + sum(advice.map(a => a.unresolved)) + ' (observational, sessions ' + advice.length + '/' + measured.length + ')')
+    }
+  }
 
   // ── Speculation observe：按 provider×model×arm 聚合 would-hit 率 ──
   const armGroups = new Map<string, { enqueued: number; hits: number }>()
@@ -178,13 +207,20 @@ export function generateMarkdownReport(
 
   for (const row of rows) {
     const passRatePct = (row.passRate * 100).toFixed(1)
+    const model = row.legacy ? `${row.model} (legacy)` : row.model
+    const cost = row.averageCostUsd === null ? '—' : String(row.averageCostUsd)
+    const coverage = row.pricedRuns === undefined ? '' : ` (${row.pricedRuns}/${row.runs})`
     parts.push(
-      `| ${row.provider} | ${row.model} | ${row.runs} | ${row.passed} | ${row.failed} | ${row.blocked} | ${passRatePct}% | ${row.medianTurns} | ${row.medianToolCalls} | ${row.averageCostUsd} |`,
+      `| ${row.provider} | ${model} | ${row.runs} | ${row.passed} | ${row.failed} | ${row.blocked} | ${passRatePct}% | ${row.medianTurns} | ${row.medianToolCalls} | ${cost}${coverage} |`,
     )
   }
 
   parts.push('')
-  parts.push('> **Note:** `blocked` records come from dry-runs or an explicitly blocked executor. Only `passed` and `failed` records represent completed live executions.')
+  for (const row of rows) {
+    if (row.legacy || row.executions === undefined) continue
+    parts.push(`- ${row.provider} / ${row.model} · executed ${row.executions}/${row.runs} · verified ${row.passed}/${row.runs} · unverified executions ${row.unverified}`)
+  }
+  parts.push('Costs include priced samples only (coverage in parentheses). Blocked includes missing evidence. Legacy pass rates predate independent verification.')
 
   return parts.join('\n')
 }

@@ -17,7 +17,6 @@ describe('summarizeStreamJson', () => {
     assert.deepEqual(summary.metrics, {
       turns: 1,
       toolCalls: 2,
-      retries: 0,
       cacheHitRate: 0.6,
       costUsd: 0.02,
     })

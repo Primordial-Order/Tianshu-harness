@@ -1,6 +1,6 @@
 import { CollapsedReadSearchBuffer, isCollapsibleTool, type CollapsedReadSearchEntry, type CollapsedReadSearchGroup } from '../format/collapsed-read-search.js'
 import { CollapsedBashBuffer, type CollapsedBashGroup } from '../format/collapsed-bash.js'
-import { collapsedProcessToolCount, type CollapsedProcessGroup, type CollapsedProcessSegment } from '../format/collapsed-process.js'
+import { PROCESS_TOOL_LIMIT, collapsedProcessToolCount, type CollapsedProcessGroup, type CollapsedProcessSegment } from '../format/collapsed-process.js'
 import { capToolAccumulator, TOOL_ACCUMULATOR_MAX_BYTES } from './tool-accumulator.js'
 
 export interface PendingToolMeta {
@@ -127,7 +127,7 @@ export class ToolGroupController {
   /** 长时间无人交互的连续探索也要分段落盘，限制跨轮保留的结果量。 */
   processAtLimit(): boolean {
     if (!this.stagedProcess) return false
-    if (collapsedProcessToolCount(this.stagedProcess) >= 16) return true
+    if (collapsedProcessToolCount(this.stagedProcess) >= PROCESS_TOOL_LIMIT) return true
     let chars = 0
     for (const segment of this.processGroups) {
       for (const entry of segment.group.entries) {

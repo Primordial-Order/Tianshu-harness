@@ -1,3 +1,7 @@
+import { PROCESS_TOOL_LIMIT } from '../format/collapsed-process.js'
+import type { ExecutionFact } from '../format/execution-facts.js'
+import { isCollapsibleTool } from '../format/collapsed-read-search.js'
+import { isCollapsibleBashCommand } from '../format/collapsed-bash.js'
 import type { WriteStream } from 'node:tty'
 import { UIHistory, type UIRecordInput } from '../ui-history.js'
 import { ConversationViewport, viewportCellSlice, viewportHighlightCells, wrapViewportText, type ViewportCell } from './conversation-viewport.js'
@@ -117,7 +121,10 @@ export class FrontendSession {
     const text = this.history?.diagnostic ?? ''
     if (text && text !== this.diagnostic) { this.diagnostic = text; this.onDiagnostic(text) }
   }
+  private segmentLength = 0
+  breakProcess(): void { this.segmentLength = 0 }
   record(input: UIRecordInput): void {
+    if (input.kind !== 'tool' && input.kind !== 'thinking') this.breakProcess()
     if (input.kind === 'user') { this.welcomeLines = []; this.welcomeRenderer = undefined }
     if (this.loading) { this.loading.records.push(input); return }
     if (!this.history) { this.initialRecords.push(input); return }
@@ -149,7 +156,7 @@ export class FrontendSession {
     this.completed.delete(id)
     this.tools.set(id, { name, input })
   }
-  toolResult(id: string, name: string, result: string, isError = false, rawPath?: string, uiContent?: string): void {
+  toolResult(id: string, name: string, result: string, isError = false, rawPath?: string, uiContent?: string, fact?: ExecutionFact): void {
     this.flushText()
     if (this.completed.has(id)) return
     const running = this.tools.get(id)
@@ -161,7 +168,17 @@ export class FrontendSession {
     const text = team ? formatTeamPanel(team, theme, width).join('\n')
       : council ? formatCouncilPanel(council, theme, width).join('\n')
         : name === 'ask_user_question' && !isError ? formatAskUserQuestion({ content: display, columns: width }, theme).join('\n') : display
-    this.record({ kind: 'tool', toolId: id, name: name || running?.name, input: running?.input, text, isError, rawPath })
+    const standalone = !!fact || isError || !(isCollapsibleTool(name)
+      || (name === 'bash' && isCollapsibleBashCommand(String(running?.input.command ?? ''))))
+    const segmentStart = !standalone && this.segmentLength % PROCESS_TOOL_LIMIT === 0
+    this.segmentLength = standalone ? 0 : this.segmentLength + 1
+    this.record({
+      kind: 'tool', toolId: id, name: name || running?.name, input: running?.input, rawPath,
+      text, isError: isError || fact?.status === 'failed',
+      ...(!rawPath && uiContent !== undefined && uiContent !== result ? { summaryOnly: true } : {}),
+      ...(standalone ? { standalone } : { segmentStart }),
+      ...(fact ? { factLabel: fact.label, partial: fact.status === 'partial' } : {}),
+    })
   }
   /**
    * ask_user_question 的卡片等决策面板结算时统一落历史（TuiApp.commitAskCard）：

@@ -37,15 +37,20 @@ export async function runBenchmark(opts: BenchmarkRunnerOptions): Promise<Benchm
     let metrics: BenchmarkMetrics = { turns: 0, toolCalls: 0, retries: 0 }
     let failures: BenchmarkRun['failures'] = []
     let session: BenchmarkRun['session']
+    let executed = false
+    let verification: NonNullable<BenchmarkRun['verification']> = { state: 'unverified', source: 'dry-run' }
 
     if (!opts.dryRun) {
       try {
         const execution = await opts.executor!.execute(task)
         status = execution.status
+        executed = execution.executed ?? status === 'passed'
+        verification = execution.verification ?? { state: status === 'failed' ? 'failed' : 'unverified', source: 'external-executor' }
         metrics = {
           turns: execution.metrics?.turns ?? 0,
           toolCalls: execution.metrics?.toolCalls ?? 0,
-          retries: execution.metrics?.retries ?? 0,
+          ...(execution.metrics?.exploration ? { exploration: execution.metrics.exploration } : {}),
+          ...(execution.metrics?.retries !== undefined ? { retries: execution.metrics.retries } : {}),
           ...(execution.metrics?.cacheHitRate !== undefined ? { cacheHitRate: execution.metrics.cacheHitRate } : {}),
           ...(execution.metrics?.costUsd !== undefined ? { costUsd: execution.metrics.costUsd } : {}),
         }
@@ -53,6 +58,7 @@ export async function runBenchmark(opts: BenchmarkRunnerOptions): Promise<Benchm
         session = execution.session
       } catch (error) {
         status = 'failed'
+        verification = { state: 'failed', source: 'executor_error' }
         failures = [{
           class: 'executor_error',
           message: error instanceof Error ? error.message : String(error),
@@ -66,7 +72,7 @@ export async function runBenchmark(opts: BenchmarkRunnerOptions): Promise<Benchm
       taskId: task.id,
       provider: opts.provider,
       model: opts.model,
-      status,
+      status, verification, executed,
       startedAt,
       endedAt: new Date().toISOString(),
       metrics,

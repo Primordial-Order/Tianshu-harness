@@ -112,6 +112,7 @@ export class ConversationViewport {
     if (this.searchMode === 'query') return `/${this.query} · ${this.controller ? '搜索中' : `${this.matches.length}处匹配`} · Enter 结果 · Esc 返回`
     if (this.searchMode === 'results') return `${this.matches.length ? this.matchIndex + 1 : 0}/${this.matches.length}处匹配 · n/N 跳转 · / 编辑 · Esc 原位置`
     const parts = [inline ? 'Enter 展开/收起 · ↑↓ 阅读 · PgUp/PgDn 翻页 · 输入返回对话' : '↑↓/j/k 逐行 · PgUp/PgDn 半屏 · / 搜索 · Esc 返回']
+    if (!inline && !this.detail) parts.unshift('! 最近异常 · [ ] 分段')
     if (this.newRecords) parts.unshift(`有${this.newRecords}条新记录 · Ctrl+End 回到底部`)
     if (this.streaming) parts.unshift('正在续写')
     if (this.detail) parts.unshift(`详情第${this.detail.page + 1}页 · ←/→ 换页 · Enter 折叠`)
@@ -270,6 +271,24 @@ export class ConversationViewport {
     if (this.detail && (key.name === 'right' || key.name === 'left' || key.char === ']' || key.char === '[')) {
       this.schedule(() => this.pageDetail(key.name === 'left' || key.char === '[' ? -1 : 1)); return true
     }
+    if (this.searchMode === 'closed' && !key.ctrl && !key.meta &&
+      (key.char === '!' || key.char === '[' || key.char === ']')) {
+      this.startReading()
+      const epoch = this.readingEpoch
+      this.schedule(async () => {
+        const index = key.char === '!' ? this.history.latestAttention
+          : this.history.adjacentSegment(this.position.recordIndex, key.char === '[' ? -1 : 1)
+        if (index === undefined || epoch !== this.readingEpoch) return
+        await this.load(index)
+        if (epoch !== this.readingEpoch) return
+        if (this.detail || this.expandedProcess) this.blockCache.clear()
+        this.detail = undefined
+        this.expandedProcess = undefined
+        this.setPosition(index, 0, 0)
+        if (key.char === '!' && this.records.get(index)?.kind === 'tool') await this.toggleDetail(epoch)
+      })
+      return true
+    }
     if (key.name === 'home' || key.name === 'end') {
       this.startReading()
       this.schedule(async () => {
@@ -371,13 +390,16 @@ export class ConversationViewport {
   private processGroup(index: number): { start: number; end: number } | undefined {
     const record = this.records.get(index)
     const historyFailure = record?.kind === 'error' && ['history-corrupt', 'history-unavailable'].includes(record.name ?? '')
-    const foldable = (candidate?: UIRecord) => historyFailure ? candidate?.kind === 'error' && candidate.name === record.name : candidate?.kind === 'thinking' || candidate?.kind === 'tool' && !candidate.isError && !['ask_user_question', 'team_orchestrate', 'council_convene'].includes(candidate.name ?? '')
+    const foldable = (candidate?: UIRecord) => historyFailure ? candidate?.kind === 'error' && candidate.name === record.name : candidate?.kind === 'thinking' || candidate?.kind === 'tool' && !candidate.isError && !candidate.standalone && !candidate.partial && !['ask_user_question', 'team_orchestrate', 'council_convene'].includes(candidate.name ?? '')
     if (!foldable(this.records.get(index))) return
-    // Keep group discovery inside one payload page; long runs remain paged and bounded.
-    const page = Math.floor(index / 64) * 64
+    // Only explicit continuations may cross a page. Never fetch additional pages during paint.
+    const joinsPrevious = (at: number) => {
+      const mark = this.records.get(at)?.segmentStart
+      return mark === false || (mark === undefined && at % 64 !== 0)
+    }
     let start = index, end = index
-    while (start > page && foldable(this.records.get(start - 1))) start--
-    while (end < page + 63 && foldable(this.records.get(end + 1))) end++
+    while (joinsPrevious(start) && foldable(this.records.get(start - 1))) start--
+    while (joinsPrevious(end + 1) && foldable(this.records.get(end + 1))) end++
     return end > start ? { start, end } : undefined
   }
   private processExpanded(group: { start: number; end: number }): boolean { return this.expandedProcess?.start === group.start }
@@ -395,7 +417,7 @@ export class ConversationViewport {
     })
     if (record.kind === 'tool') {
       const card = formatToolCard({ toolName: record.name ?? 'tool', content: '', isError: record.isError, toolInput: record.input, rawPath: record.rawPath }, theme)
-      const title = wrap([color(this.disclosureTitle(card[0] ?? record.name ?? 'tool', this.detail?.id === record.id), record.isError ? theme.error : theme.secondary)])
+      const title = wrap([color(this.disclosureTitle(record.factLabel ?? card[0] ?? record.name ?? 'tool', this.detail?.id === record.id), record.isError ? theme.error : record.partial ? theme.warning : theme.secondary)])
       if (this.detail?.id !== record.id) return record.isError ? [title, wrap([historyText(record.text).split('\n')[0] ?? ''])] : [title]
       return [title, wrap(['参数', JSON.stringify(record.input ?? {}, null, 2)]), ...this.detailBlocks(record)]
     }
@@ -438,7 +460,7 @@ export class ConversationViewport {
   }
   private detailBlocks(record: UIRecord): string[][] {
     const d = this.detail!
-    const lines = d.error ? [d.error, record.text] : [d.more ? '结果（分页）· 后续 →' : '结果', d.text]
+    const lines = d.error ? [d.error, record.text] : [d.more ? '结果（分页）· 后续 →' : record.summaryOnly ? '结果（仅摘要）' : '结果', d.text]
     return lines.map(text => wrapViewportText(text, this.width))
   }
   private stepLocal(cursor: ConversationAnchor, direction: number): boolean {

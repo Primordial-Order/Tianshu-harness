@@ -48,14 +48,14 @@ export function wrapCallbacksWithTuiApp(
       app.callbacks.onToolUse(id, name, input)
       original.onToolUse?.(id, name, input)
     },
-    onToolResult: (id, name, result, isError, rawPath, uiContent) => {
+    onToolResult: (id, name, result, isError, rawPath, uiContent, evidence) => {
       if (!live()) {
         debugLog(`[tool-result-trace] DROP (stale run) id=${id} name=${name} isError=${isError}`)
         return
       }
       debugLog(`[tool-result-trace] bridge id=${id} name=${name} isError=${isError} len=${result?.length ?? 0}`)
-      app.callbacks.onToolResult(id, name, result, isError, rawPath, uiContent)
-      original.onToolResult?.(id, name, result, isError, rawPath, uiContent)
+      app.callbacks.onToolResult(id, name, result, isError, rawPath, uiContent, evidence)
+      original.onToolResult?.(id, name, result, isError, rawPath, uiContent, evidence)
     },
     onTurnComplete: (usage, turnNumber, isFinal, evidenceSummary, continuationReason, stopReason) => {
       if (!live()) return

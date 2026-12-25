@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { advisoryCountersSchema, readObservationSchema } from './exploration.js'
 
 export const taskCategorySchema = z.enum([
   'repo_inspection',
@@ -11,11 +12,20 @@ export const taskCategorySchema = z.enum([
 
 export const benchmarkStatusSchema = z.enum(['passed', 'failed', 'blocked'])
 
+const checkSchema = z.enum(['stream', 'readme', 'usage', 'cache', 'provider_error', 'stack', 'definition', 'relations', 'test_diagnosis'])
+export const verificationSchema = z.object({
+  state: z.enum(['passed', 'failed', 'unverified']),
+  source: z.string().min(1),
+  reason: z.string().optional(),
+})
+export type Verification = z.infer<typeof verificationSchema>
+
 export const taskDefinitionSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   category: taskCategorySchema,
   prompt: z.string().min(1),
+  check: checkSchema.optional(),
   setupCommands: z.array(z.string().min(1)).default([]),
   successCommands: z.array(z.string().min(1)).default([]),
   timeoutMs: z.number().int().positive(),
@@ -36,9 +46,10 @@ export const benchmarkFailureSchema = z.object({
 })
 
 export const benchmarkMetricsSchema = z.object({
+  exploration: readObservationSchema.optional(),
   turns: z.number().int().nonnegative(),
   toolCalls: z.number().int().nonnegative(),
-  retries: z.number().int().nonnegative(),
+  retries: z.number().int().nonnegative().optional(),
   cacheHitRate: z.number().min(0).max(1).optional(),
   costUsd: z.number().nonnegative().optional(),
 })
@@ -57,6 +68,7 @@ export const speculationArmStatsSchema = z.object({
  * 对应的 slug 目录里，报告侧永远读不到。
  */
 export const benchmarkSessionDataSchema = z.object({
+  advisories: advisoryCountersSchema.optional(),
   sessionId: z.string().min(1).optional(),
   /** Session meta model — cross-check that --model pinning actually took. */
   model: z.string().optional(),
@@ -68,6 +80,8 @@ export const benchmarkSessionDataSchema = z.object({
     errors: z.number().int().nonnegative(),
   }).optional(),
   cache: z.object({
+    sidePathRequests: z.number().int().nonnegative().optional(),
+    retryRequests: z.number().int().nonnegative().optional(),
     /** main-turn request count */
     requests: z.number().int().nonnegative(),
     input: z.number().nonnegative(),
@@ -95,6 +109,8 @@ export const benchmarkRunSchema = z.object({
   /** 邻居提示 A/B 开关状态（P2-3）：true = RIVET_NEIGHBOR_HINT=1 跑，缺省 = 关。 */
   hint: z.boolean().optional(),
   status: benchmarkStatusSchema,
+  verification: verificationSchema.optional(),
+  executed: z.boolean().optional(),
   startedAt: z.string().datetime(),
   endedAt: z.string().datetime(),
   metrics: benchmarkMetricsSchema,
@@ -113,7 +129,11 @@ export const capabilityMatrixRowSchema = z.object({
   passRate: z.number().min(0).max(1),
   medianTurns: z.number().nonnegative(),
   medianToolCalls: z.number().nonnegative(),
-  averageCostUsd: z.number().nonnegative(),
+  averageCostUsd: z.number().nonnegative().nullable(),
+  pricedRuns: z.number().int().nonnegative().optional(),
+  executions: z.number().int().nonnegative().optional(),
+  unverified: z.number().int().nonnegative().optional(),
+  legacy: z.boolean().optional(),
 })
 
 export type TaskCategory = z.infer<typeof taskCategorySchema>

@@ -1,37 +1,64 @@
 import { parseArgs } from 'node:util'
 import { readFileSync, appendFileSync, mkdirSync } from 'node:fs'
 import { join, resolve, dirname } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { gradeReadScenario, readScenarios, stageReadScenario } from '../src/benchmark/read-scenarios.js'
 import { loadTaskSuite } from '../src/benchmark/task-suite.js'
 import { createRivetCliBenchmarkExecutor } from '../src/benchmark/executor.js'
 import { reasoningPairEligibility, type LatencyObservation } from '../src/benchmark/latency-comparison.js'
 
 const { values } = parseArgs({ options: {
-  workspace: { type: 'string' }, provider: { type: 'string' }, model: { type: 'string' },
+  offline: { type: 'boolean', default: false }, workspace: { type: 'string' }, provider: { type: 'string' }, model: { type: 'string' },
   experiment: { type: 'string', default: 'reasoning' }, run: { type: 'boolean', default: false },
   output: { type: 'string' }, 'agent-entry': { type: 'string', default: 'dist/main.js' },
 } })
-if (!['reasoning', 'prompt'].includes(values.experiment!)) throw new Error('experiment must be reasoning or prompt')
-const suite = loadTaskSuite(resolve('benchmark/tasks/latency-readonly.json'))
+const reads = values.experiment === 'parallel' || values.experiment === 'batch'
+if (!reads && !['reasoning', 'prompt'].includes(values.experiment!)) throw new Error('experiment must be reasoning, prompt, parallel or batch')
+if (!reads && values.offline) throw new Error('--offline is available for read experiments only')
+const suite = reads ? { tasks: readScenarios('preview').map(s => s.task) } : loadTaskSuite(resolve('benchmark/tasks/latency-readonly.json'))
+const provider = values.offline ? 'deepseek' : values.provider
+const model = values.offline ? 'deepseek-flash' : values.model
 if (!values.run) {
-  console.log(JSON.stringify({ experiment: values.experiment, tasks: suite.tasks.length, repeats: 3, arms: 2, executions: 120,
+  console.log(JSON.stringify({ experiment: values.experiment, mode: values.offline ? 'offline' : 'live', tasks: suite.tasks.length, repeats: 3, arms: 2, executions: 120,
     quality: 'requires independent per-task review; process exit is not a quality verdict', tasksByKind: { simple: 10, routine: 5, complex: 5 } }, null, 2))
 } else {
-  if (!values.workspace || !values.provider || !values.model || !values.output) throw new Error('--run requires --workspace, --provider, --model and --output')
-  if (resolve(values.workspace) === process.cwd()) throw new Error('Use a separate benchmark checkout, not the shared development workspace')
+  if (!provider || !model || !values.output || (!reads && !values.workspace))
+    throw new Error('Provide --output, --provider and --model for live trials, plus --workspace for reasoning or prompt')
+  if (!reads && resolve(values.workspace!) === process.cwd()) throw new Error('Use a separate benchmark checkout, not the shared development workspace')
   const output = resolve(values.output), runId = randomUUID()
   mkdirSync(dirname(output), { recursive: true })
-  for (let repeat = 0; repeat < 3; repeat++) for (const task of suite.tasks) {
+  const entryPoint = resolve(values['agent-entry']!)
+  const build = createHash('sha256').update(readFileSync(entryPoint)).digest('hex')
+  for (let repeat = 0; repeat < 3; repeat++) for (const [index, task] of suite.tasks.entries()) {
+    const fixture = reads ? readScenarios(runId + '/' + repeat)[index]! : undefined
+    const snapshot = fixture && createHash('sha256').update(JSON.stringify(fixture)).digest('hex')
     const pair: Partial<Record<'baseline' | 'candidate', LatencyObservation[]>> = {}
     // Alternate order so warming and provider load do not always favour one arm.
-    for (const arm of repeat % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate']) {
+    const order = reads ? index + repeat + parseInt(runId[0]!, 16) : repeat
+    for (const arm of order % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate']) {
       const root = join(dirname(output), `sessions-${runId}`, `${task.id}-${repeat}-${arm}`)
       const enabled = arm === 'candidate' ? '1' : '0'
-      const executor = createRivetCliBenchmarkExecutor({ cwd: resolve(values.workspace), entryPoint: resolve(values['agent-entry']!),
-        provider: values.provider, model: values.model, sessionDataRoot: root, allowWriteTools: false,
-        env: { ...process.env, RIVET_LATENCY_REASONING_EXPERIMENT: values.experiment === 'reasoning' ? enabled : '0',
+      const cwd = fixture ? join(root, 'workspace') : resolve(values.workspace!)
+      if (fixture) stageReadScenario(fixture, cwd)
+      const env = values.offline ? {
+        PATH: process.env.PATH, HOME: join(root, 'home'), RIVET_HOME: join(root, 'home', '.rivet'),
+        SystemRoot: process.env.SystemRoot, NO_COLOR: '1', DEEPSEEK_API_KEY: 'offline-fixture', RIVET_OFFLINE_READING: '1',
+        NODE_OPTIONS: '--import=' + new URL('./fixtures/read-experiment-offline.mjs', import.meta.url).href,
+      } : process.env
+      const executor = createRivetCliBenchmarkExecutor({ cwd, entryPoint, resultDetails: true,
+        ...(fixture ? { grade: gradeReadScenario(fixture), expectPartial: !!fixture.missing } : {}),
+        provider, model, sessionDataRoot: root, allowWriteTools: false,
+        env: { ...env, RIVET_BENCH_READ_STRATEGY: reads && arm === 'candidate' ? values.experiment : 'default',
+          RIVET_LATENCY_REASONING_EXPERIMENT: values.experiment === 'reasoning' ? enabled : '0',
           RIVET_LATENCY_PROMPT_EXPERIMENT: values.experiment === 'prompt' ? enabled : '0' } })
+      const start = performance.now()
       const result = await executor.execute(task)
+      const durationMs = performance.now() - start
+      if (fixture) {
+        // Keep stdout, error bodies and prompts out of aggregate reports.
+        if (result.failures) result.failures = result.failures.map(f => ({ class: f.class, message: f.class }))
+        if (result.verification?.source !== 'read-scenario' && result.verification) delete result.verification.reason
+      }
       let observations: LatencyObservation[] = []
       if (result.session?.sessionId) {
         try {
@@ -45,7 +72,8 @@ if (!values.run) {
         } catch { /* failed runs retain unknown observations */ }
       }
       appendFileSync(output, JSON.stringify({ runId, taskId: task.id, tags: task.tags, repeat, arm, experiment: values.experiment,
-        provider: values.provider, model: values.model, result, observations, quality: 'unreviewed' }) + '\n')
+        provider, model, build, snapshot, durationMs, mode: values.offline ? 'offline' : 'live',
+        result, observations, quality: 'unreviewed' }) + '\n', { mode: 0o600 })
       console.log(`${task.id} repeat=${repeat + 1} ${arm}: ${result.status}`)
       pair[arm as 'baseline' | 'candidate'] = observations
     }

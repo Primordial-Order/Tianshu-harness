@@ -10,8 +10,16 @@ export const TOOL_ACCUMULATOR_MAX_BYTES = 64 * 1024
  * 字节而非字符计数——内存压力来自字节数而非逻辑字符数。
  */
 export function capToolAccumulator(text: string, maxBytes: number): string {
-  if (text.length <= maxBytes) return text
-  const tail = text.slice(-maxBytes)
-  const nl = tail.indexOf('\n')
-  return `… [truncated ${text.length - maxBytes} chars]\n${nl >= 0 ? tail.slice(nl + 1) : tail}`
+  if (maxBytes <= 0) return ''
+  if (text.length <= maxBytes && Buffer.byteLength(text) <= maxBytes) return text
+  const marker = '… [truncated …]\n'
+  const prefix = Buffer.byteLength(marker) + 4 <= maxBytes ? marker : ''
+  const budget = maxBytes - Buffer.byteLength(prefix)
+  // Only encode a bounded suffix even for a single very large chunk.
+  const buf = Buffer.from(text.slice(-budget))
+  let start = Math.max(0, buf.length - budget)
+  while (start < buf.length && (buf[start]! & 0xc0) === 0x80) start++
+  const nl = buf.indexOf(10, start)
+  if (nl >= 0 && nl + 1 < buf.length) start = nl + 1
+  return prefix + buf.toString('utf8', start)
 }

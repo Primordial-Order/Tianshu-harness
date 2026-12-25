@@ -2,6 +2,7 @@
   "tasks": [
     {
       "id": "ls-inspect",
+      "check": "stack",
       "title": "Read and summarize project structure",
       "category": "repo_inspection",
       "prompt": "Look at the current project. Read the package.json and any config files you find. Summarize the tech stack, test framework, and build system in 3-5 bullet points.",
@@ -10,6 +11,7 @@
     },
     {
       "id": "ls-find-function",
+      "check": "definition",
       "title": "Find a function definition by name",
       "category": "repo_inspection",
       "prompt": "Find where the function 'resolveCapabilities' is defined. Show the file path and a brief description of what it does.",
@@ -18,6 +20,7 @@
     },
     {
       "id": "ls-failing-test",
+      "check": "test_diagnosis",
       "title": "Find and describe a failing test",
       "category": "repo_inspection",
       "prompt": "Run the tests for this project. Identify any failing test and describe what assertion failed. Do NOT modify any code.",
@@ -81,6 +84,7 @@
     },
     {
       "id": "ls-multi-file-read",
+      "check": "relations",
       "title": "Read and cross-reference multiple related files",
       "category": "repo_inspection",
       "prompt": "Read src/benchmark/types.ts, src/benchmark/store.ts, and src/benchmark/report.ts. Describe how they relate to each other: which file imports from which, and whether any type is used before it's validated.",

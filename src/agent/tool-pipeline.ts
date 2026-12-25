@@ -1823,7 +1823,11 @@ async function executeToolUseInner(
     // commits to scrollback. Force false so terminal results render.
     // DEBUG: unconditional trace for TUI rendering-loss investigation.
     // Log file: ~/.rivet/sessions/<project-slug>/<sessionId>/tool-result-trace.jsonl
-    callbacks.onToolResult(tu.id, tu.name, finalContent, harnessResult.isError ?? false, rawToolResult?.rawPath, rawToolResult?.uiContent, { command: rawToolResult?.command, outputText: rawToolResult?.displayOutput ?? rawToolResult?.uiContent ?? rawToolResult?.content, outputTruncated: rawToolResult?.displayOutputTruncated, images: rawToolResult?.images, exitCode: rawToolResult?.exitCode, lossiness: rawToolResult?.lossiness, ...(rawToolResult?.generatedImageId ? { generatedImageId: rawToolResult.generatedImageId } : {}), ...(rawToolResult?.skillDraft ? { skillDraft: rawToolResult.skillDraft } : {}) })
+    const verified = rawToolResult?.verificationSummary
+    callbacks.onToolResult(tu.id, tu.name, finalContent, harnessResult.isError ?? false, rawToolResult?.rawPath, rawToolResult?.uiContent, {
+      ...(tu.name === 'read_file' && rawToolResult?.read ? { read: rawToolResult.read } : {}),
+      ...(verified ? { verification: { outcome: verified.outcome, ...(verified.countsReliable ? verified.totals : {}) } } : {}),
+      command: rawToolResult?.command, outputText: rawToolResult?.displayOutput ?? rawToolResult?.uiContent ?? rawToolResult?.content, outputTruncated: rawToolResult?.displayOutputTruncated, images: rawToolResult?.images, exitCode: rawToolResult?.exitCode, lossiness: rawToolResult?.lossiness, ...(rawToolResult?.generatedImageId ? { generatedImageId: rawToolResult.generatedImageId } : {}), ...(rawToolResult?.skillDraft ? { skillDraft: rawToolResult.skillDraft } : {}) })
 
     deps.recordToolHistory(tu.name, tu.input, harnessResult.isError, harnessResult.content, rawToolResult?.errorClass, rawToolResult?.errorKind)
 
@@ -1832,15 +1836,19 @@ async function executeToolUseInner(
     deps.destructiveGate?.noteToolExecuted()
 
     touchActivity(activityKey, `tool:${tu.name}:post:ledger`)
+    // Batch receipts are authoritative, including an explicit empty list after total failure.
+    const observedPaths = tu.name === 'read_file' && !harnessResult.isError
+      ? rawToolResult?.readPaths ?? (typeof tu.input.file_path === 'string' ? [tu.input.file_path] : [])
+      : []
     // B1 归属星轨：record tool events into TaskLedger
     if (deps.taskLedger) {
       let filePath = (tu.input.file_path ?? tu.input.path) as string | undefined
       // Normalize: if absolute path under cwd, convert to relative so it
       // matches git-reported paths in collectCurrentDirtyFiles.
       if (filePath) filePath = normalizeClaimPath(deps.cwd, filePath)
-      if (tu.name === 'read_file' && filePath) {
-        deps.taskLedger.record({ type: 'file_read', path: filePath })
-     } else if ((tu.name === 'write_file' || tu.name === 'edit_file' || tu.name === 'hash_edit') && filePath) {
+      if (tu.name === 'read_file') {
+        for (const path of observedPaths) deps.taskLedger.record({ type: 'file_read', path: normalizeClaimPath(deps.cwd, path) })
+      } else if ((tu.name === 'write_file' || tu.name === 'edit_file' || tu.name === 'hash_edit') && filePath) {
         deps.taskLedger.record({ type: 'file_write', path: filePath })
         deps.ownershipLedger?.registerOwned(filePath)
         // P2 cross-session signal: auto-acquire exclusive claim on written file
@@ -2088,15 +2096,14 @@ async function executeToolUseInner(
     }
     // Evidence tracking + import graph
     if (tu.name === 'read_file' && !harnessResult.isError) {
-      // Batch reads have no file_path. Only tool-confirmed paths count as evidence.
-      const readPaths = rawToolResult?.readPaths ?? (typeof tu.input.file_path === 'string' ? [tu.input.file_path] : [])
       // compaction_fail signal: read_file returns pruned/diet content
       const hasPruned = finalContent.includes('[pruned]') || finalContent.includes('[diet:redundant]')
       // Obligation probe 归账：无损读取关闭 read_source 阶段义务；
       // pruned/diet 内容是有损观察，只积累升级压力。
-      for (const filePath of readPaths) {
+      for (const [i, filePath] of observedPaths.entries()) {
         deps.evidence.trackFileRead(filePath)
-        deps.obligations?.applyProbe({ tool: 'read_file', target: filePath, lossy: hasPruned })
+        const lossy = hasPruned || rawToolResult?.fileStates?.[i]?.observation === 'partial'
+        deps.obligations?.applyProbe({ tool: 'read_file', target: filePath, lossy })
       }
       if (hasPruned) {
         try {

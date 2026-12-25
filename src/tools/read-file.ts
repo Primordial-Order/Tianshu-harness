@@ -21,6 +21,7 @@ import { canonicalPathKey, relativePosix } from '../path-format.js'
 import { OFFICE_EXTENSIONS, readOfficeFile } from './office-reader.js'
 import { extractDocumentText } from './doc-extract.js'
 import { normalizeVisionImageDataUrl } from '../utils/image-bytes.js'
+import { readOutcome, type ReadItem } from './read-outcome.js'
 import { buildFocusedReadView } from './focused-read.js'
 import { readExplicitRange, supplyNoRangeContent, headBoundedPayload, READ_WHOLE_MAX_BYTES } from './read-file-range.js'
 import { buildLogPreviewContent, buildFileUiOutput } from './read-file-views.js'
@@ -701,7 +702,7 @@ function readReceipt<T extends ToolResult>(params: ToolCallParams, path: string,
     observation: full ? 'full' : 'partial', outcome: 'observed', restoration: 'none' }
   const line = `文件回执：${state.path}; version=${state.version ?? 'unknown'}; observation=${state.observation}`
   const tail = result.content.match(/\n\[artifact:[A-Za-z0-9_-]+\]$/)?.[0] ?? ''
-  return { ...result, fileStates: [state], content: (tail ? result.content.slice(0, -tail.length) : result.content) + `\n${line}` + tail }
+  return { ...result, read: readOutcome([state.observation === 'full' ? 'full' : 'partial']), fileStates: [state], content: (tail ? result.content.slice(0, -tail.length) : result.content) + `\n${line}` + tail }
 }
 
 export const READ_FILE_TOOL: Tool = {
@@ -709,10 +710,9 @@ export const READ_FILE_TOOL: Tool = {
     name: 'read_file',
     description: `从文件系统读取文件，支持可选的行范围。
 
-- 约 50,000 行以内的文件完整返回——不要自己切成小片分多次读
+- 默认按模型预算整读，超出预算时依据回执中的 observation 和导航提示继续
 - focus="..." 用于按当前任务提取关键代码：返回结构摘要和高相关行段，避免把无关正文塞进上下文
 - offset/limit 只用于已知子区间（如第 800-900 行），不要拿它当长文件的绕行手段
-- 超过约 2000 行的文件返回 PARTIAL 视图并附导航提示
 - 已读文件的内容会驻留上下文、可直接引用；仅当文件可能已变化（外部修改、并发写入、或你刚编辑过）或所需内容不在已读范围内时，重读是恰当的
 - 小文件（如数百行内的日志与配置）优先整体读取——整读覆盖全部相关细节，定向搜索可能遗漏关键上下文
 - file_paths 一次调用最多读 5 个文件
@@ -739,10 +739,10 @@ export const READ_FILE_TOOL: Tool = {
   async execute(params: ToolCallParams) {
     const handoff = readSelectedHandoff(params); if (handoff) return handoff
     const filePaths = params.input.file_paths as string[] | undefined
-    if (filePaths && filePaths.length > 0) {
+    if (Array.isArray(filePaths) && (filePaths.length > 0 || !params.input.file_path)) {
       const focus = typeof params.input.focus === 'string' ? params.input.focus : undefined
       const focusMaxMatches = typeof params.input.focus_max_matches === 'number' ? params.input.focus_max_matches : undefined
-      return await handleMultiRead(params, filePaths.slice(0, 5), focus, focusMaxMatches)
+      return await handleMultiRead(params, filePaths, focus, focusMaxMatches)
     }
 
     let payload: ReadFilePayload
@@ -933,7 +933,7 @@ export const READ_FILE_TOOL: Tool = {
       })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      return { content: `Error: ${message}`, isError: true }
+      return { content: `Error: ${message}`, isError: true, read: readOutcome(['failed']) }
     }
 
     // P0-2 trace: verify read_file returns full content, not truncated
@@ -1069,20 +1069,23 @@ async function handleMultiRead(
     contextWindow: params.contextWindow,
     providerProfile: params.providerProfile,
   })
+  const limit = Math.min(5, paths.length)
+  if (!limit) return { content: 'No files requested.', isError: true, readPaths: [], read: readOutcome([]) }
   const perFileCap: ModelReadCap = {
-    maxChars: Math.floor(computedCap.maxChars / paths.length),
-    headChars: Math.floor(computedCap.headChars / paths.length),
-    tailChars: Math.floor(computedCap.tailChars / paths.length),
+    maxChars: Math.floor(computedCap.maxChars / limit),
+    headChars: Math.floor(computedCap.headChars / limit),
+    tailChars: Math.floor(computedCap.tailChars / limit),
   }
 
   const sections: string[] = []
   const readPaths: string[] = []
   const fileStates: FileStateReceipt[] = []
   let totalBytes = 0
-  let errors = 0
-
-  for (const rawPath of paths) {
-    const trimmed = rawPath.trim()
+  // At most five I/O attempts. Excess positions are skipped, never opened.
+  const items: ReadItem[] = Array.from({ length: Math.min(paths.length, 64) }, () => 'skipped')
+  for (let index = 0; index < limit; index++) {
+    const rawPath = paths[index]
+    const trimmed = typeof rawPath === 'string' ? rawPath.trim() : ''
     if (!trimmed) continue
     try {
       const payload = await readFilePayload(params.cwd, {
@@ -1091,8 +1094,6 @@ async function handleMultiRead(
         modelCap: perFileCap,
       })
       const relPath = relativePosix(params.cwd, payload.canonicalPath)
-      sections.push(`── ${relPath} ──\n${payload.modelContent}`)
-      totalBytes += payload.rawContent.length
 
       // Record file-level dedup for each file — but never for a bounded head:
       // its line count is the head's, not the file's (a full-read claim built
@@ -1114,7 +1115,9 @@ async function handleMultiRead(
         payload.fullyObserved === true)
       const receipt = readReceipt(params, payload.canonicalPath, { content: '' }, payload.fullyObserved === true)
       fileStates.push(...receipt.fileStates!)
-      sections[sections.length - 1] = receipt.content + sections[sections.length - 1]
+      sections.push(receipt.content + `── ${relPath} ──\n${payload.modelContent}`)
+      totalBytes += Buffer.byteLength(payload.rawContent)
+      items[index] = payload.fullyObserved ? 'full' : 'partial'
       readPaths.push(payload.canonicalPath)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
@@ -1122,16 +1125,19 @@ async function handleMultiRead(
       // 把无关路径变成一串 ../..。输出给模型，故走 relativePosix。
       const display = trimmed.startsWith(params.cwd) ? relativePosix(params.cwd, trimmed) : trimmed
       sections.push(`── ${display} ──\nError: ${msg}`)
-      errors++
+      items[index] = 'failed'
     }
   }
   trimFileReadHistory()
 
-  const content = sections.join('\n\n')
+  const read = readOutcome(items, paths.length)
+  if (read.skipped) sections.push(`Skipped ${read.skipped} empty, invalid or over-limit entries (maximum 5).`)
   return {
-    content,
+    content: sections.join('\n\n'),
+    read,
+    ...(read.succeeded ? {} : { isError: true }),
     fileStates,
     readPaths,
-    uiContent: `Read ${paths.length - errors}/${paths.length} files (${(totalBytes / 1024).toFixed(1)} KB total)`,
+    uiContent: `Read ${read.succeeded}/${paths.length} files (${(totalBytes / 1024).toFixed(1)} KB total)`,
   }
 }

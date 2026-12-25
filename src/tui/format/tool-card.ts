@@ -173,7 +173,7 @@ export function formatToolCard(input: FormatToolCardInput, theme: RivetTheme): s
 function detailLayout(columns: number | undefined, expandHint: string) {
   const width = Math.max(2, (columns ?? 80) - 1)
   const hint = displayWidth(expandHint, WIDE) > width && expandHint.startsWith('/pager') ? '/pager' : expandHint
-  const suffix = ` · ${hint}`
+  const suffix = hint ? ` · ${hint}` : ''
   return { hint, suffix, contentBudget: width - displayWidth(suffix, WIDE) }
 }
 

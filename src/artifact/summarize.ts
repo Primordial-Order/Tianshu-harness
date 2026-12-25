@@ -11,11 +11,11 @@ export interface SummarizeResult {
 // ---------------------------------------------------------------------------
 
 /** Summarize file read output (e.g., read_file, cat). */
-export function summarizeFileContent(content: string, filePath: string): SummarizeResult {
+export function summarizeFileContent(content: string, filePath: string, options?: { summaryOnly?: boolean }): SummarizeResult {
   const ext = filePath.split('.').pop()?.toLowerCase() ?? ''
   switch (ext) {
     case 'ts': case 'tsx': case 'js': case 'jsx':
-      return summarizeJsTs(content, filePath)
+      return summarizeJsTs(content, filePath, options?.summaryOnly)
     case 'py':
       return summarizePython(content, filePath)
     case 'rs':
@@ -35,7 +35,7 @@ export function summarizeFileContent(content: string, filePath: string): Summari
 // JS / TS summarizer
 // ---------------------------------------------------------------------------
 
-function summarizeJsTs(content: string, filePath: string): SummarizeResult {
+function summarizeJsTs(content: string, filePath: string, summaryOnly = false): SummarizeResult {
   const lines = content.split('\n')
   const sections: ArtifactSection[] = []
 
@@ -66,6 +66,8 @@ function summarizeJsTs(content: string, filePath: string): SummarizeResult {
     const exportMatch = line.match(/^export\s+(?:default\s+)?(?:function|class|const|let|var)\s+(\w+)/)
     if (exportMatch) {
       exports.push(exportMatch[1]!)
+      // Focused reads need the summary only. Scanning to EOF per constant is quadratic.
+      if (summaryOnly) continue
       const end = findBlockEnd(lines, i)
       sections.push({
         name: `export:${exportMatch[1]}`,
@@ -98,7 +100,7 @@ function summarizeJsTs(content: string, filePath: string): SummarizeResult {
   }
 
   // Add imports section if found
-  if (imports.length > 0) {
+  if (!summaryOnly && imports.length > 0) {
     sections.unshift({
       name: 'imports',
       lineStart: 1,

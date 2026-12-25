@@ -43,6 +43,7 @@ import { formatApprovalFacts } from '../format/approval-renderers.js'
 import { editDraftInEditor } from '../external-editor.js'
 import type { FrontendPreferences } from '../frontend-preferences.js'
 import type { FrontendAction } from '../keybindings.js'
+import { executionFact, type ExecutionFact } from '../format/execution-facts.js'
 import { toolExpandHint } from '../truncation-marker.js'
 import { MAX_IMAGES } from './image-attach.js'
 import { looksLikeFilePath } from './path-like.js'
@@ -88,7 +89,7 @@ import { SlashCommandRegistry, type SlashCommandContext } from '../slash-command
 import { getTheme, getActiveThemeName, type RivetTheme } from '../theme.js'
 import { formatUserMessage } from '../format/user-message.js'
 import { formatAskUserQuestion } from '../format/ask-user-question.js'
-import { formatToolCard, formatToolCardLive, toolCardTitle } from '../format/tool-card.js'
+import { formatCollapsedToolDetailLine, formatToolCard, formatToolCardLive, toolCardTitle } from '../format/tool-card.js'
 import { formatCollapsedGroup, formatCollapsedGroupLive, CollapsedReadSearchBuffer, isCollapsibleTool, type CollapsedReadSearchGroup } from '../format/collapsed-read-search.js'
 import { formatCollapsedBashGroup, formatCollapsedBashGroupLive, isCollapsibleBashCommand, type CollapsedBashGroup } from '../format/collapsed-bash.js'
 import { formatCollapsedProcess, formatCollapsedProcessDetails } from '../format/collapsed-process.js'
@@ -337,7 +338,7 @@ export interface AgentCallbacks {
   onTextDelta: (text: string) => void
   onThinkingDelta: (thinking: string) => void
   onToolUse: (id: string, name: string, input: Record<string, unknown>) => void
-  onToolResult: (id: string, name: string, result: string, isError?: boolean, rawPath?: string, uiContent?: string) => void
+  onToolResult: (id: string, name: string, result: string, isError?: boolean, rawPath?: string, uiContent?: string, evidence?: import('../../agent/loop-types.js').ToolDisplayEvidence) => void
   onTurnComplete: (usage: Partial<Usage>, turnNumber: number, isFinal?: boolean, evidenceSummary?: unknown, continuationReason?: string, stopReason?: string) => void
   onError: (error: Error) => void
   /** 模型请求中断后的本轮重试（agent 层重连）——带分类与等待时长，429/503 退避
@@ -465,6 +466,9 @@ export class TuiApp {
   private rows: number
   /** W-B1: tool lifecycle state manager */
   private toolGroupController = new ToolGroupController()
+  private processHintShown = false
+  private waitingForModel = false
+  private retryUntil = 0
   /** W-B2: overlay navigation + data providers + exec callbacks */
   private overlayController = new OverlayController()
   /** /connect provider-setup wizard: state machine + live input buffer + error. */
@@ -1617,7 +1621,8 @@ export class TuiApp {
         else this.handleThinkingDelta(thinking)
       },
       onToolUse: (id, name, input) => { this.frontend.toolUse(id, name, input); this.handleToolUse(id, name, input) },
-      onToolResult: (id, name, result, isError, rawPath, uiContent) => {
+      onToolResult: (id, name, result, isError, rawPath, uiContent, evidence) => {
+        const fact = isError === undefined ? undefined : executionFact(evidence, this.toolGroupController.getPending(id)?.input)
         if (isError === false && result.startsWith('Sensitive-area preflight required.')) {
           this.frontend.record({ kind: 'notice', toolId: id, name, text: result }); this.commitStatic(color(result, this.theme.warning)); return
         }
@@ -1625,15 +1630,21 @@ export class TuiApp {
           // 提问卡由决策面板结算时统一落历史（见 handleToolResult）：这里只推进
           // 前端工具记账，不让卡片以「工具结果」形态提前进入历史。
           if (name === 'ask_user_question' && !isError) this.frontend.deferAskResult(id)
-          else this.frontend.toolResult(id, name, result, isError, rawPath, uiContent)
+          else this.frontend.toolResult(id, name, result, isError, rawPath, uiContent, fact)
         }
-        this.handleToolResult(id, name, result, isError, rawPath, uiContent)
+        this.handleToolResult(id, name, result, isError, rawPath, uiContent, fact)
       },
-      onTurnComplete: (usage, turnNumber, isFinal, _evidenceSummary, _continuationReason, stopReason) => { this.frontend.flushText(); void this.handleTurnComplete(usage, turnNumber, isFinal ?? true, stopReason) },
+      onTurnComplete: (usage, turnNumber, isFinal, summary, _continuationReason, stopReason) => {
+        this.frontend.flushText()
+        const status = (summary as { verificationStatus?: unknown } | undefined)?.verificationStatus
+        const issue = status === 'failed' ? '验证失败' : status === 'blocked' ? '验证受阻' : undefined
+        void this.handleTurnComplete(usage, turnNumber, isFinal ?? true, stopReason, issue)
+      },
       onModelRetry: (info) => {
         // agent 层重连可见性（dsh 式）：此前 TUI 对 reconnecting 零呈现（'working'
         // 相位的 reason 不进 spinner），429/503 退避期间会话像卡死。静态警告行
         // 与 stop-reason/convergence-warning 同族。
+        this.retryUntil = Date.now() + Math.max(0, info.nextDelayMs ?? 0)
         const wait = info.nextDelayMs && info.nextDelayMs > 0 ? ` · 等待 ${Math.ceil(info.nextDelayMs / 1000)}s` : ''
         this.commitStatic(color(`⚠ 模型请求中断（${errorCategoryLabel(info.category)}），${info.attempt}/${info.maxAttempts} 次重试${wait}`, this.theme.warning))
       },
@@ -1686,6 +1697,7 @@ export class TuiApp {
         const mapped = knownPhases[phase]
         if (mapped) {
           this.setPhase(mapped)
+          this.waitingForModel = phase === 'working'
           this.writeBatcher.flushNow()
         }
         // Unknown phases (heartbeat, convergence-warning, etc.) are ignored
@@ -1797,6 +1809,7 @@ export class TuiApp {
   }
   async setUIHistorySession(path: string, priorMessages = false): Promise<void> {
     this.commitProcessSummary()
+    this.processHintShown = false
     // 换会话前把悬着的提问归档进**当前**（旧）会话历史——frontend 尚未切到新
     // history，此刻写入才落在旧会话里；否则旧会话回看时会缺掉这次提问。
     this.archiveAskCards()
@@ -2455,7 +2468,7 @@ export class TuiApp {
     // cwd 变化 = 旧目录的会话面结束：挂着的提问卡先归档再清面板（与
     // setUIHistorySession/dispose 同手法）——只清面板不归档的话，提问在会话内
     // 彻底不可见，直到 dispose 才以「未作答」入历史。
-    if (this.sessionCwd !== cwd) { this.commitProcessSummary(); this.archiveAskCards(); this.decisions.clear() }
+    if (this.sessionCwd !== cwd) { this.commitProcessSummary(); this.processHintShown = false; this.archiveAskCards(); this.decisions.clear() }
     this.sessionCwd = cwd
   }
 
@@ -4383,6 +4396,7 @@ export class TuiApp {
 
   commitStatic(text: string, opts?: { isError?: boolean }): void {
     this.commitProcessSummary()
+    this.processHintShown = false
     this.frontend.record({ kind: opts?.isError ? 'error' : 'boundary', text, isError: opts?.isError })
     // isError：错误类系统消息以 ✗ + error 色高亮，避免与普通输出混为一谈。
     const out = opts?.isError
@@ -4766,6 +4780,8 @@ export class TuiApp {
   /** 统一 phase 设置入口：联动渲染 ticker 启停 */
   private setPhase(phase: ActivityPhase): void {
     this.state.phase = phase
+    this.waitingForModel = false
+    if (phase === 'idle' || phase === 'analyzing') this.retryUntil = 0
     this.updateTicker()
   }
 
@@ -5228,6 +5244,7 @@ export class TuiApp {
     if (!text) return
     this.state.isStreaming = true
     this.setPhase('streaming')
+    this.retryUntil = 0
     this.markActivity()
     // 工具结果先于后续回答落盘：稳定正文可立即 commit，不能等 turnComplete 才结算工具组。
     this.settleToolGroups()
@@ -5318,7 +5335,11 @@ export class TuiApp {
     const process = this.toolGroupController.commitProcess()
     if (!process) return
     flushPendingAssistantText(this.blockWriter, this.streamRenderer)
-    const formatted = formatCollapsedProcess({ process, cwd: this.sessionCwd, columns: this.columns, theme: this.theme, expandHint: toolExpandHint(this.workflow.preferences) })
+    const hint = toolExpandHint(this.workflow.preferences)
+    const formatted = formatCollapsedProcess({ process, cwd: this.sessionCwd, columns: this.columns, theme: this.theme,
+      expandHint: this.processHintShown && hint === '/pager' ? '' : hint })
+    if (formatted.length) this.processHintShown = true
+    this.frontend.breakProcess()
     if (formatted.length) this.commitBlock(formatted.join('\n'))
   }
 
@@ -5328,6 +5349,7 @@ export class TuiApp {
     // 连续探索的中间轮只刷新一条预览。正文、写操作、错误和收尾仍是提交边界。
     if (intermediate && !this.screenReader && !this.frontend.isFullscreen && !this.toolGroupController.processAtLimit()) return
     this.commitProcessSummary()
+    if (!intermediate) this.processHintShown = false
   }
 
   /**
@@ -5522,7 +5544,7 @@ export class TuiApp {
     this.teamWaveStartedAt = Date.now()
   }
 
-  private handleToolResult(id: string, name: string, result: string, isError?: boolean, rawPath?: string, uiContent?: string): void {
+  private handleToolResult(id: string, name: string, result: string, isError?: boolean, rawPath?: string, uiContent?: string, fact?: ExecutionFact): void {
     // DEBUG: unconditional trace for TUI rendering-loss investigation.
     // Log output goes to stderr when RIVET_DEBUG=1.
     // Also see: ~/.rivet/sessions/<project-slug>/<sessionId>/tool-result-trace.jsonl
@@ -5616,6 +5638,19 @@ export class TuiApp {
       }
     }
     const finalContent = toolAcc ? toolAcc + displayContent : displayContent
+    if (fact && !this.verboseToolOutput && !this.frontend.isFullscreen && !this.screenReader) {
+      // A failed/partial batch must not disappear into an otherwise successful read group.
+      this.settleToolGroups()
+      const hint = toolExpandHint(this.workflow.preferences)
+      const [glyph, tint] = isError || fact.status === 'failed' ? ['×', this.theme.error] as const
+        : fact.status === 'partial' ? ['!', this.theme.warning] as const : ['✓', this.theme.success] as const
+      const label = isError && fact.status === 'passed' ? '工具失败 · ' + fact.label : fact.label
+      const summary = formatCollapsedToolDetailLine(color(`${glyph} ${label}`, tint), hint, this.theme, this.columns)
+      this.toolGroupController.setLastTruncatedTool({ toolName: name, content: result, isError, rawPath, toolInput: meta?.input })
+      this.commitBlock(summary)
+      this.writeBatcher.flushNow()
+      return
+    }
 
     // 可折叠 tool（read/grep/glob/repo_map 等探索型）：按 toolUseId 绑定结果到折叠组
     if (!this.verboseToolOutput && isCollapsibleTool(name)) {
@@ -5773,7 +5808,7 @@ export class TuiApp {
     })
   }
 
-  private async handleTurnComplete(usage: Partial<Usage>, turnNumber: number, isFinal: boolean, stopReason?: string): Promise<void> {
+  private async handleTurnComplete(usage: Partial<Usage>, turnNumber: number, isFinal: boolean, stopReason?: string, issue?: string): Promise<void> {
     this.turnCompleteInFlight++
     if (isFinal) { this.rejectPendingApprovals(); this.decisions.setBusy(false) }
     try {
@@ -5814,14 +5849,14 @@ export class TuiApp {
       // 回合耗时文案：✦ Worked for 1m 6s · 12.3k in / 890 out
       const elapsed = Date.now() - this.state.turnStartMs
       const summary = formatTurnWorkSummary({
-        elapsedMs: elapsed,
+        issue, elapsedMs: elapsed,
         inputTokens: usage.input_tokens,
         outputTokens: usage.output_tokens,
       }, this.theme)
       this.commitBlock(summary)
       this.frontend.record({ kind: 'notice', name: 'turn-complete', text: summary })
       // 终端通知：离开窗口的用户也能被唤起（OSC；BEL 仍走 RIVET_NOTIFY_BELL）。
-      this.emitTerminalNotify('天枢 · 任务完成', summary)
+      this.emitTerminalNotify('天枢 · ' + (issue ?? '任务完成'), summary)
 
       // max_tokens 截断提醒（dsh 式）：输出被 token 上限截断时此前完全静默——
       // 用户以为回答说完了。截断内容保留在历史里，发「继续」自然续上（不自动续写）。
@@ -6586,7 +6621,9 @@ export class TuiApp {
     // analyzing 相位如实化：有工具在跑时说出在跑什么（最新 pending 的标题），
     // 不再轮换「琢磨中」系动词冒充模型活动——长跑工具（bash/monitor/job）下
     // 动词池会让用户以为模型在思考，实际在等工具（与 approvalWait 如实化同族）。
-    let activityLabel: string | undefined = this.toolInputLabel
+    const delay = Math.ceil((this.retryUntil - Date.now()) / 1000)
+    let activityLabel: string | undefined = this.toolInputLabel ??
+      (delay > 0 ? `等待模型重试 · ${delay}s` : this.waitingForModel ? '等待模型响应…' : undefined)
     if (this.state.phase === 'analyzing' && !approvalWaiting && !jobAwaiting) {
       const pending = [...this.toolGroupController.getPendingEntries()]
       const latest = pending[pending.length - 1]

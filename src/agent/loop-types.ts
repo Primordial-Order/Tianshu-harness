@@ -374,6 +374,8 @@ export interface DomainResolvedPayload {
 }
 
 export interface ToolDisplayEvidence {
+  read?: import('../tools/read-outcome.js').ReadOutcome
+  verification?: { outcome: 'passed' | 'failed' | 'unknown'; passed?: number; failed?: number; skipped?: number }
   skillDraft?: import('../server/protocol.js').SkillDraftReference
   generatedImageId?: string
   command?: string

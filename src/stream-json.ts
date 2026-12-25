@@ -16,7 +16,9 @@ export type StreamJsonEvent =
   | { type: 'text_delta'; text: string }
   | { type: 'thinking_delta'; text: string }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
-  | { type: 'tool_result'; id: string; name: string; result: string; isError: boolean; truncated?: boolean }
+  | { type: 'tool_result'; id: string; name: string; result: string; isError: boolean; truncated?: boolean
+      read?: import('./tools/read-outcome.js').ReadOutcome
+      verification?: import('./agent/loop-types.js').ToolDisplayEvidence['verification'] }
   | { type: 'phase'; phase: string; tool?: string; reason?: string }
   | {
       type: 'worker'
@@ -36,7 +38,7 @@ export type StreamJsonEvent =
       failure_reason?: string
     }
   | { type: 'turn_complete'; usage: Partial<Usage>; turn?: number; is_final?: boolean }
-  | { type: 'error'; error: string }
+  | { type: 'error'; error: string; category?: string; http_status?: number }
   | {
       type: 'result'
       subtype: 'success' | 'error'
@@ -44,6 +46,7 @@ export type StreamJsonEvent =
       is_error: boolean
       result: string
       usage?: Partial<Usage>
+      outcome?: import('./cli/run-outcome.js').RunOutcome
     }
 
 /** Result-field truncation cap. RIVET_STREAM_RESULT_MAX overrides; 0 = unlimited.

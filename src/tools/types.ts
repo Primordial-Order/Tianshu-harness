@@ -393,7 +393,7 @@ export interface TestCompletionCoverage {
   /** v2 complete means execution/proof integrity; status and exitCode express suite success. */
   version: 1 | 2 | 3
   runId: string
-  runner: 'node-test' | 'vitest' | 'jest'
+  runner: 'node-test' | 'vitest' | 'jest' | 'pytest'
   cwd: string
   repositoryRoot: string
   complete: boolean
@@ -465,6 +465,7 @@ export interface VerificationMetadata {
 export type ToolErrorClass = 'environment' | 'exec-failure' | 'timeout'
 
 export interface ToolResult {
+  read?: import('./read-outcome.js').ReadOutcome
   fileStates?: import('./file-state-receipt.js').FileStateReceipt[]
   /** Structured preflight reason; never inferred from source/error text. */
   errorReason?: string

@@ -21,6 +21,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { enableCompileCache } from 'node:module'
 import { cliCompileCacheDir, cliCompileCacheRoot, markCliCompileCacheUsed, pruneStaleCliCompileCaches } from './compile-cache.js'
 import { applyEarlyCliEnv, routeEarlyCli } from './early-routing.js'
+import { flushCliOutput } from './flush-output.js'
 import { HELP_TEXT } from './help-text.js'
 import { currentInstallVersion, formatVersionLine } from './version.js'
 import { rivetHome } from '../config/paths.js'
@@ -73,10 +74,12 @@ const args = process.argv.slice(2)
 // --help / --version 在任何重模块加载前处理（与 main.ts 的输出逐字一致）。
 if (args.includes('--help') || args.includes('-h')) {
   process.stdout.write(HELP_TEXT)
+  await flushCliOutput()
   process.exit(0)
 }
 if (args.includes('--version') || args.includes('-v')) {
   process.stdout.write(formatVersionLine())
+  await flushCliOutput()
   process.exit(0)
 }
 

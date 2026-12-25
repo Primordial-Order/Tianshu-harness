@@ -208,6 +208,7 @@ export function formatJobAwaitWait(call: JobAwaitCall, jobRow: JobRow | undefine
 }
 
 export function formatTurnWorkSummary(input: {
+  issue?: string
   elapsedMs: number
   inputTokens?: number
   outputTokens?: number
@@ -220,5 +221,5 @@ export function formatTurnWorkSummary(input: {
     : input.inputTokens !== undefined ? `${formatTokenCount(input.inputTokens)} in`
       : input.outputTokens !== undefined ? `${formatTokenCount(input.outputTokens)} out` : ''
   // 颜色层级：glyph 是完成指示（accent），耗时/token 是元信息（muted）。
-  return `${color(glyph, theme.primary)} ${color(`完成 · ${elapsed}`, theme.muted)}${tokens ? ' ' + color(`· ${tokens}`, theme.muted) : ''}`
+  return `${color(input.issue ? '!' : glyph, input.issue ? theme.warning : theme.primary)} ${color(`${input.issue ?? '完成'} · ${elapsed}`, theme.muted)}${tokens ? ' ' + color(`· ${tokens}`, theme.muted) : ''}`
 }

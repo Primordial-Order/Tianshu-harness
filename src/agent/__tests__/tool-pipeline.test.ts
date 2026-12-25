@@ -553,7 +553,7 @@ describe('executeToolUse', () => {
     assert.ok(!content.includes('[策略信号：读取循环]'))
   })
 
-  for (const scenario of ['batch', 'mixed', 'failed', 'limit', 'both', 'single'] as const) {
+  for (const scenario of ['batch', 'mixed', 'failed', 'limit', 'both', 'single', 'range'] as const) {
     it(`read_file ${scenario} records only observed paths and survives the next convergence check`, async () => {
       const cwd = mkdtempSync(join(testTmp(), 'read-evidence-'))
       try {
@@ -562,22 +562,28 @@ describe('executeToolUse', () => {
         }
         const evidence = new EvidenceTracker()
         const probes: string[] = []
-        const deps = makeDeps({ cwd, evidence, obligations: { applyProbe: ({ target }: any) => probes.push(target) } as any })
+        const reads: string[] = []
+        const lossy: boolean[] = []
+        const deps = makeDeps({ cwd, evidence,
+          taskLedger: { getEvents: () => [], record: (event: any) => { if (event.type === 'file_read') reads.push(event.path) } } as any,
+          obligations: { applyProbe: (probe: any) => { probes.push(probe.target); lossy.push(probe.lossy) } } as any })
         deps.config.toolRegistry.execute = (_name, params) => READ_FILE_TOOL.execute(params)
-        const input = scenario === 'single' ? { file_path: 'a.ts' }
+        const input = scenario === 'range' ? { file_path: 'a.ts', limit: 1 } : scenario === 'single' ? { file_path: 'a.ts' }
           : { file_paths: scenario === 'mixed' ? [' a.ts ', 'missing.ts', ' ', 'b.ts']
             : scenario === 'failed' ? ['missing.ts']
             : scenario === 'limit' ? ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts']
             : ['a.ts', 'b.ts'], ...(scenario === 'both' ? { file_path: 'f.ts' } : {}) }
         const result = await executeToolUse({ id: `read-${scenario}`, name: 'read_file', input }, deps, noopCallbacks as any, 1, false)
-        assert.equal((result.toolResult as any).is_error, false)
+        assert.equal((result.toolResult as any).is_error, scenario === 'failed')
         const recorded = recordConvergenceInput({ turn: 2, phaseClass: 'explore', contextWindow: 200_000,
           recentToolHistory: [], evidenceState: evidence.getState() })
         assert.doesNotThrow(() => replayConvergenceInput(recorded))
-        const expected = scenario === 'single' ? ['a.ts'] : scenario === 'failed' ? []
+        const expected = scenario === 'single' || scenario === 'range' ? ['a.ts'] : scenario === 'failed' ? []
           : (scenario === 'limit' ? ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'] : ['a.ts', 'b.ts']).map(name => join(cwd, name))
         assert.deepEqual([...evidence.getState().filesRead], expected)
         assert.deepEqual(probes, expected)
+        assert.deepEqual(reads, expected.map(p => p.split(/[\\\\/]/).at(-1)))
+        assert.deepEqual(lossy, expected.map(() => scenario === 'range'))
       } finally { rmSync(cwd, { recursive: true, force: true }) }
     })
   }

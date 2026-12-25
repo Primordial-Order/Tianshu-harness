@@ -20,6 +20,7 @@
 
 import type { SessionEvent, SessionEventType } from '../server/protocol.js'
 import { redactValue, redactText, truncateUtf16Safe } from '../server/redact.js'
+import { projectToolFacts } from './tool-result-facts.js'
 import type { AgentCallbacks } from './loop-types.js'
 
 /** Matches the sidecar's per-event result cap. */
@@ -110,6 +111,7 @@ export function tapAgentCallbacks(
           id,
           name,
           isError: !!isError,
+          ...projectToolFacts(evidence),
           result: truncateUtf16Safe(redactText(result), RESULT_CAP),
         })
       }

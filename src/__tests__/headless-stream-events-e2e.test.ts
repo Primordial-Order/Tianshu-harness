@@ -30,12 +30,14 @@ import { cliFixtureEnv, cliProcessArgs } from './cli-process-fixture.js'
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 interface Fixture {
+  answer: string
   home: string
   close: () => Promise<void>
 }
 
 /** mock OpenAI 兼容端点 + 隔离 home（agent 只发一轮文本，不调工具）。 */
 async function makeFixture(): Promise<Fixture> {
+  const response = { answer: 'pong' }
   const home = mkdtempSync(join(tmpdir(), 'rivet-hl-events-'))
   mkdirSync(home, { recursive: true })
 
@@ -44,7 +46,7 @@ async function makeFixture(): Promise<Fixture> {
     req.on('end', () => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.end(
-        'data: ' + JSON.stringify({ choices: [{ delta: { content: 'pong' } }] }) + '\n\n'
+        'data: ' + JSON.stringify({ choices: [{ delta: { content: response.answer } }] }) + '\n\n'
         + 'data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } }) + '\n\n'
         + 'data: [DONE]\n\n',
       )
@@ -77,6 +79,8 @@ async function makeFixture(): Promise<Fixture> {
   writeFileSync(join(home, 'secrets.json'), JSON.stringify({ version: 1, keys: { [providerName]: 'sk-KEY-DEFAULT' } }, null, 2))
 
   return {
+    get answer() { return response.answer },
+    set answer(text: string) { response.answer = text },
     home,
     close: async () => {
       await new Promise<void>(r => server.close(() => r()))
@@ -98,10 +102,17 @@ async function runCli(home: string, extraArgs: string[]): Promise<{ code: number
   )
   let stdout = ''
   let stderr = ''
-  child.stdout.on('data', d => { stdout += String(d) })
+  child.stdout.setEncoding('utf8')
+  child.stdout.on('data', d => {
+    if (!stdout && extraArgs.includes('--result-details')) {
+      child.stdout.pause()
+      setTimeout(() => child.stdout.resume(), 100)
+    }
+    stdout += d
+  })
   child.stderr.on('data', d => { stderr += String(d) })
   const timer = setTimeout(() => child.kill('SIGKILL'), 60_000)
-  const code = await new Promise<number | null>(r => child.on('exit', c => r(c)))
+  const code = await new Promise<number | null>(r => child.on('close', c => r(c)))
   clearTimeout(timer)
   return { code, stdout, stderr }
 }
@@ -117,6 +128,20 @@ describe('--stream-events 无头端到端', () => {
   let fx: Fixture
   before(async () => { fx = await makeFixture() })
   after(async () => { await fx.close() })
+
+  it('drains large UTF-8 JSON and NDJSON to a slow pipe before exiting', async () => {
+    fx.answer = '汉字🧩\n'.repeat(16_000) + 'END'
+    try {
+      for (const flag of ['--json', '--stream-json']) {
+        const r = await runCli(fx.home, [flag, '--result-details'])
+        assert.equal(r.code, 0)
+        assert.ok(r.stdout.endsWith('\n'), flag + ' was truncated after ' + Buffer.byteLength(r.stdout) + ' bytes')
+        const last = JSON.parse(r.stdout.trim().split('\n').at(-1)!)
+        assert.equal(last.outcome.answer.length, fx.answer.length)
+        assert.ok(last.outcome.answer === fx.answer)
+      }
+    } finally { fx.answer = 'pong' }
+  })
 
   it('写真实事件流（非空 NDJSON，schema 为 SessionEvent）', async () => {
     const eventsPath = join(fx.home, 'events.jsonl')

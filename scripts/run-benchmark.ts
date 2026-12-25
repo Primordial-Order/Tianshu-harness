@@ -140,6 +140,7 @@ const executor = values['dry-run']
       cwd: resolve(values.workspace!),
       entryPoint: resolve(values['agent-entry']),
       allowWriteTools: values['allow-write-tools'],
+      resultDetails: true,
       provider: values.provider,
       model: values.model,
       env: { ...process.env, ...envOverrides },
@@ -160,7 +161,8 @@ console.log(`\nBenchmark complete: ${report.runs.length} task(s)`)
 for (const run of report.runs) {
   const hit = run.session?.cache?.hitRatePct
   const extra = hit !== undefined && hit !== null ? ` (cache ${hit}%)` : ''
-  console.log(`  ${run.taskId} → ${run.status}${extra}`)
+  const grade = run.verification
+  console.log(`  ${run.taskId} → ${run.status}${extra} · ${grade?.state ?? 'legacy'}${grade?.reason ? ' · ' + grade.reason : ''}`)
 }
 
 // Speculation observe 汇总（各臂 enqueued/hits 跨任务求和）——T5c 解封判定的直读数字。

@@ -109,6 +109,18 @@ describe('renderSessionSections（测量回路 Phase 1）', () => {
     assert.equal(renderSessionSections([]), '')
   })
 
+  it('keeps measured coverage, main requests, model retries and holdout evidence separate', () => {
+    const row = makeRun('read', 'passed', 3, 2, 0)
+    row.verification = { state: 'passed', source: 'commands' }
+    row.session = { advisories: { adopted: 1, ignored: 1, holdoutAdopted: 2, holdoutIgnored: 1, unresolved: 3 },
+      cache: { requests: 3, input: 400, cacheRead: 300, hitRatePct: 75, byProviderModel: [], retryRequests: 2, sidePathRequests: 1 } }
+    const older: BenchmarkRun = { ...row, session: undefined, metrics: { turns: 1, toolCalls: 0 } }
+    const text = renderSessionSections([row, older])
+    assert.match(text, /Model retries[^\n]*0[^\n]*1\/2/)
+    assert.match(text, /Main requests[^\n]*3[^\n]*side paths[^\n]*1[^\n]*retry rows[^\n]*2/)
+    assert.match(text, /Delivered[^\n]*1\/2[^\n]*holdout[^\n]*2\/3[^\n]*unresolved[^\n]*3/)
+  })
+
   it('renders speculation arms and provider-dimension cache tables', () => {
     const sparkRun: BenchmarkRun = {
       ...makeRun('t1', 'passed', 2, 3, 0.001),

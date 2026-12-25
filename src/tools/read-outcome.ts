@@ -1,0 +1,21 @@
+export type ReadItem = 'full' | 'partial' | 'failed' | 'skipped'
+
+/** Positions refer to the original arguments. No file content or paths travel in this record. */
+export interface ReadOutcome {
+  total: number
+  succeeded: number
+  failed: number
+  skipped: number
+  items: ReadItem[]
+}
+
+export function readOutcome(items: ReadItem[], total = items.length): ReadOutcome {
+  const succeeded = items.filter(i => i === 'full' || i === 'partial').length
+  const failed = items.filter(i => i === 'failed').length
+  return { total, succeeded, failed, skipped: total - succeeded - failed, items }
+}
+
+/** A bounded view is still a successful read of the requested range. */
+export function hasReadGaps(read?: ReadOutcome): boolean {
+  return !!read && (!read.succeeded || read.failed > 0 || read.skipped > 0)
+}

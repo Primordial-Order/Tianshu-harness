@@ -2,11 +2,15 @@ import { renderAskUserQuestionText } from './tools/ask-user-question.js'
 import type { Usage } from './api/types.js'
 import type { AgentCallbacks, AgentLoop } from './agent/loop.js'
 import { tapAgentCallbacks, type EventSink } from './agent/event-tap.js'
+import { projectToolFacts } from './agent/tool-result-facts.js'
+import { RunFacts, type RunOutcome } from './cli/run-outcome.js'
+import { classifyApiError } from './api/error-classifier.js'
 import { serializeEvent } from './stream-json.js'
 import { redactText, redactValue } from './server/redact.js'
 import { UserInstructionsError } from './prompt/user-instructions.js'
 
 export interface HeadlessCliArgs {
+  resultDetails?: boolean
   headless: boolean
   prompt?: string
   json: boolean
@@ -16,6 +20,7 @@ export interface HeadlessCliArgs {
 }
 
 export interface HeadlessJsonOutput {
+  outcome?: RunOutcome
   success: boolean
   text: string
   usage?: Partial<Usage>
@@ -35,6 +40,9 @@ export interface HeadlessAgent {
 }
 
 export interface HeadlessRunConfig {
+  resultDetails?: boolean
+  goalAchieved?: () => boolean
+  finalize?: () => { message: string; success: boolean }
   prompt: string
   json: boolean
   streamJson: boolean
@@ -53,6 +61,8 @@ export interface HeadlessRunConfig {
 export function parseCliArgs(args: string[]): HeadlessCliArgs {
   const printIndex = args.findIndex(arg => arg === '-p' || arg === '--print')
   const goalIndex = args.findIndex(arg => arg === '--goal')
+  const details = args.some((a, i) => a === '--result-details' && (i === 0 || (i - 1 !== printIndex && i - 1 !== goalIndex)))
+    ? { resultDetails: true } : {}
   const json = args.includes('--json')
   const streamJson = args.includes('--stream-json')
 
@@ -66,13 +76,13 @@ export function parseCliArgs(args: string[]): HeadlessCliArgs {
     const budgetIndex = args.indexOf('--budget')
     const parsedBudget = budgetIndex >= 0 ? parseInt(args[budgetIndex + 1]!, 10) : Number.NaN
     const budget = Number.isFinite(parsedBudget) && parsedBudget > 0 ? parsedBudget : undefined
-    return { headless: true, prompt: undefined, json, streamJson, goal, budget }
+    return { headless: true, prompt: undefined, json, streamJson, goal, budget, ...details }
   }
 
   if (printIndex === -1) return { headless: false, json, streamJson }
 
   const prompt = args[printIndex + 1]
-  return { headless: true, prompt, json, streamJson }
+  return { headless: true, prompt, json, streamJson, ...details }
 }
 
 export async function runHeadless(config: HeadlessRunConfig): Promise<HeadlessRunResult> {
@@ -86,6 +96,9 @@ export async function runHeadless(config: HeadlessRunConfig): Promise<HeadlessRu
   let text = ''
   let usage: Partial<Usage> | undefined
   let error: string | undefined
+  let fatal: string | undefined
+  const facts = config.resultDetails ? new RunFacts() : undefined
+  const batchReads = new Set<string>()
 
   // 脱敏纪律与 sidecar/event-tap 同口径：stdout 进 CI 日志即成泄漏面。
   const emit = (ev: import('./stream-json.js').StreamJsonEvent) => process.stdout.write(serializeEvent(ev))
@@ -111,14 +124,28 @@ export async function runHeadless(config: HeadlessRunConfig): Promise<HeadlessRu
       if (streamJson) emit({ type: 'text_delta', text: redactText(delta) })
     },
     onThinkingDelta: delta => { if (streamJson) emit({ type: 'thinking_delta', text: redactText(delta) }) },
+    onModelRetry: () => { if (facts) facts.modelRetries++ },
     onToolUse: (id, name, input) => {
+      facts?.start(id)
+      if (!facts && name === 'read_file' && Array.isArray(input.file_paths)) batchReads.add(id)
       if (streamJson) emit({ type: 'tool_use', id, name, input: redactValue(input) as Record<string, unknown> })
     },
-    onToolResult: (id, name, result, isError) => {
-      if (isError) error = result
-      if (streamJson) emit({ type: 'tool_result', id, name, result: redactText(result), isError: isError ?? false })
+    onToolResult: (id, name, result, isError, _rawPath, _uiContent, evidence) => {
+      if (isError === undefined) return
+      facts?.settle(id, isError, evidence)
+      // Keep the old batch exit contract only for callers that did not request detailed results.
+      const legacyBatch = batchReads.delete(id) && evidence?.read?.succeeded === 0
+      if (isError && !legacyBatch) error = result
+      if (streamJson) emit({
+        type: 'tool_result', id, name, result: redactText(result), isError: isError && !legacyBatch,
+        ...(facts ? projectToolFacts(evidence) : {}),
+      })
     },
-    onTurnComplete: (turnUsage, turnNumber, isFinal) => {
+    onTurnComplete: (turnUsage, turnNumber, isFinal, summary, _reason, stopReason) => {
+      if (facts && isFinal) {
+        facts.verification = summary?.verificationStatus ?? 'unverified'
+        if (stopReason === 'max_tokens') { facts.incomplete = true; facts.stopReason = stopReason }
+      }
       usage = turnUsage
       // 轮边界：本轮有文本就定格为「最终回复」候选，然后清零轮累加器——不清零
       // lastTurnText 会退化成全轮拼接（#441 双打印的根因）。零文本轮（纯工具轮）
@@ -129,6 +156,11 @@ export async function runHeadless(config: HeadlessRunConfig): Promise<HeadlessRu
       if (streamJson) emit({ type: 'turn_complete', usage: turnUsage, turn: turnNumber, is_final: isFinal ?? false })
     },
     onPhaseChange: (phase, detail) => {
+      if (facts && phase === 'stop-reason' && detail?.voluntary === false && detail.source !== 'goal-rollover') {
+        if (detail.source === 'user-interrupt') facts.cancelled = true
+        else facts.incomplete = true
+        facts.stopReason = detail.source ? redactText(detail.source) : 'forced-stop'
+      }
       if (streamJson) emit({ type: 'phase', phase, tool: detail?.tool, reason: detail?.reason })
     },
     onDelegationActivity: activity => {
@@ -149,11 +181,15 @@ export async function runHeadless(config: HeadlessRunConfig): Promise<HeadlessRu
       })
     },
     onError: err => {
-      error = err.message
-      if (streamJson) emit({ type: 'error', error: redactText(err.message) })
+      fatal = error = err.message || 'Agent error'
+      const status = (err as { status?: unknown }).status
+      if (streamJson) emit({ type: 'error', error: redactText(error),
+        ...(facts ? { category: classifyApiError(err).category } : {}),
+        ...(facts && typeof status === 'number' ? { http_status: status } : {}),
+      })
     },
-    onAbort: () => { error = 'Aborted' },
-    onApprovalRequired: async () => false,
+    onAbort: () => { error = 'Aborted'; if (facts) facts.cancelled = true },
+    onApprovalRequired: async () => { if (facts) facts.blocked = true; return false },
     // 事件面与 TUI 对齐：tap 只在 inner **定义了**回调时才投影对应的 SessionEvent，
     // 而 TUI 侧 bridge 定义了 checkpoint / domain_drift / intent_note
     // （src/tui/engine/bridge.ts），无头缺定义就会在 --stream-events 的文件里静默
@@ -187,13 +223,26 @@ export async function runHeadless(config: HeadlessRunConfig): Promise<HeadlessRu
     emit({ type: 'system', subtype: 'init', session_id: config.sessionId ?? '', model: config.model ?? '', cwd: process.cwd() })
   }
 
-  await agent.run(config.prompt, callbacks)
+  try {
+    await agent.run(config.prompt, callbacks)
+  } catch (err) {
+    if (!facts) throw err
+    if (!fatal) callbacks.onError(err instanceof Error ? err : new Error(String(err)))
+  }
 
   // tap 把 text/thinking delta 合并到 4000 字符才落一笔；run 收尾时若还压着尾段，
   // 必须在调用方 close() sink **之前** flush——否则丢的正好是收尾那段文本。
   tapped?.flush()
 
-  const success = !error
+  const finalText = (facts && turnText.trim()) || lastTurnText.trim() || text
+  const finalization = config.finalize?.()
+  if (finalization) {
+    text += '\n' + finalization.message
+    if (!finalization.success && !fatal) fatal = error = finalization.message
+  }
+  const outcome = facts?.finish(redactText(finalText), fatal ? redactText(fatal) : undefined, config.goalAchieved?.())
+  if (outcome && outcome.status !== 'completed') error ||= `Run ${outcome.status}`
+  const success = outcome ? outcome.status === 'completed' : !error
   if (streamJson) {
     emit({
       type: 'result',
@@ -201,19 +250,20 @@ export async function runHeadless(config: HeadlessRunConfig): Promise<HeadlessRu
       session_id: config.sessionId ?? '',
       is_error: !success,
       result: redactText(success ? text : (error ?? 'Unknown error')),
+      ...(outcome ? { outcome } : {}),
       ...(usage ? { usage } : {}),
     })
   }
 
-  const payload: HeadlessJsonOutput = success
-    ? { success: true, text, ...(usage ? { usage } : {}) }
-    : { success: false, text, error: error ?? 'Unknown error' }
+  const payload: HeadlessJsonOutput = outcome
+    ? { success, text: redactText(text), outcome, ...(usage ? { usage } : {}), ...(!success ? { error: redactText(error ?? 'Unknown error') } : {}) }
+    : success ? { success: true, text, ...(usage ? { usage } : {}) }
+      : { success: false, text, error: error ?? 'Unknown error' }
 
   // #441：文本模式只输出末轮文本（最终回复）；--json 的 payload.text 保持
   // 全轮拼接语义（既有消费者依赖完整 transcript）。末轮零文本时回退全轮拼接，
   // 保证「模型没说过话」的失败路径仍有可见输出。
-  const finalText = lastTurnText.trim().length > 0 ? lastTurnText : text
-  const stdout = config.json ? JSON.stringify(payload) : streamJson ? '' : finalText
+  const stdout = streamJson ? '' : config.json ? JSON.stringify(payload) : finalText + (finalization ? '\n' + finalization.message : '')
 
   return {
     exitCode: success ? 0 : 1,
@@ -226,6 +276,6 @@ export async function runHeadless(config: HeadlessRunConfig): Promise<HeadlessRu
     // streamJson 的终止态已由 result 信封承载——遗留 payload 一并输出会在同一条
     // NDJSON 流里出现两个 schema 的收尾（且无 type 字段），消费者按 type 分派
     // 会在最后一行拿到 undefined。
-    json: config.json ? payload : undefined,
+    json: config.json && !streamJson ? payload : undefined,
   }
 }

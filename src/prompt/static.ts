@@ -16,6 +16,13 @@ function gateMainPrompt(base: string, tools: readonly ToolDefinition[]): string 
   if (tools.length === 0) return base
   const names = new Set(tools.map(t => t.name))
   let out = trimPromptToolUsage(base, names)
+  // Isolated paired benchmarks only. No per-turn additions or changes to worker prompts.
+  const strategy = process.env.RIVET_BENCH_READ_STRATEGY
+  if (names.has('read_file') && (strategy === 'parallel' || strategy === 'batch')) {
+    const instruction = strategy === 'parallel' ? '已知独立文件同轮分读' : '独立小文件按需批量读'
+    out = out.replace('独立读取同轮发出；明确只读的字面量 shell 可与读取一起有界并发。',
+      instruction + '；明确只读的字面量 shell 可与读取有界并发。')
+  }
   if (!names.has('apply_patch')) {
     out = out
       .replace('或涉及重构时改用 apply_patch。', '或涉及重构时改用 write_file（整文件重写）或分段 edit_file。')

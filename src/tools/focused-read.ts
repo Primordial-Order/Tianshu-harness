@@ -159,7 +159,7 @@ export function buildFocusedReadView(options: FocusedReadOptions): FocusedReadRe
   const contextLines = Math.max(0, Math.min(8, Math.floor(options.contextLines ?? DEFAULT_CONTEXT_LINES)))
   const maxMatches = Math.max(1, Math.min(20, Math.floor(options.maxMatches ?? DEFAULT_MAX_MATCHES)))
   const maxChars = Math.max(800, Math.floor(options.maxChars))
-  const summary = summarizeFileContent(options.content, options.filePath).summary.trim()
+  const summary = summarizeFileContent(options.content, options.filePath, { summaryOnly: true }).summary.trim()
 
   const ranked = tokens.length === 0
     ? []
