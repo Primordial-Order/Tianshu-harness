@@ -97,6 +97,7 @@ export async function applyEarlyCliEnv(
   args: readonly string[],
   hooks: EarlyCliEnvHooks = {},
 ): Promise<void> {
+  if (args[0] === '--font-config') return
   const profileIdx = args.indexOf('--profile')
   const profile = profileIdx >= 0 ? args[profileIdx + 1] : undefined
   if (profile !== undefined && !profile.startsWith('-')) {
@@ -132,6 +133,19 @@ export async function routeEarlyCli(
     ...options.io,
   }
 
+  if (args[0] === '--font-config') {
+    const { fontConfig, homeLanguage, isFontHost, isFontPreset } = await import('../tui/font-presets.js')
+    const { loadFrontendPreferences } = await import('../tui/frontend-preferences.js')
+    const prefs = loadFrontendPreferences()
+    const host = args[1], preset = args[2] ?? prefs.fontPreset ?? 'system'
+    if (!isFontHost(host) || !isFontPreset(preset) || args.length > 3) {
+      io.stderr('Usage: tianshu --font-config vscode|iterm2|terminal|windows|wezterm [system|sarasa|jetbrains]\n')
+      io.exit(2)
+    } else {
+      io.stdout(fontConfig(host, preset, homeLanguage(prefs.homeLanguage)) + '\n')
+    }
+    return true
+  }
   if (args[0] === 'storage') {
     const { output, exitCode } = await handlers.storage(args.slice(1))
     ;(exitCode === 0 ? io.stdout : io.stderr)(output + '\n')

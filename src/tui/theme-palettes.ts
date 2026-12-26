@@ -537,7 +537,51 @@ const LIGHT_ANSI: ThemePaletteDef = {
   fallbackOverrides: { userColor: 'black', assistantColor: 'black', muted: 'black' },
 }
 
+// The brand blue stays on actions and navigation. Body copy and emphasis use
+// neutral foregrounds, leaving color available for changes and approvals.
+const TIANSHU_DARK: ThemePaletteDef = {
+  background: 'dark',
+  description: '天枢深色 · 星蓝与雾白，适合深色终端',
+  truecolor: {
+    primary: '#89caff', secondary: '#bcb1f9', success: '#6bd8b1',
+    warning: '#f5c177', error: '#ff9487', dim: '#98a6b9',
+    pulseQuiet: '#536477', pulseActive: '#89caff', pulseAlert: '#ff9487',
+  },
+  overrides: {
+    userColor: '#89caff', assistantColor: '#e2e9f1', muted: '#afbdce',
+    systemColor: '#afbdce', inlineCode: '#9ed9ee', brandColor: '#89caff',
+  },
+  fallback: {
+    primary: 'cyanBright', secondary: 'magentaBright', success: 'greenBright',
+    warning: 'yellowBright', error: 'redBright', dim: 'gray',
+    pulseQuiet: 'gray', pulseActive: 'cyanBright', pulseAlert: 'redBright',
+  },
+  fallbackOverrides: { assistantColor: 'whiteBright', muted: 'white', systemColor: 'white', inlineCode: 'cyan' },
+}
+
+const TIANSHU_LIGHT: ThemePaletteDef = {
+  background: 'light',
+  description: '天枢浅色 · 墨蓝与石墨，适合浅色终端',
+  truecolor: {
+    primary: '#155896', secondary: '#6450a4', success: '#116b4e',
+    warning: '#8c520f', error: '#b52e37', dim: '#576678',
+    pulseQuiet: '#b5c3d1', pulseActive: '#155896', pulseAlert: '#b52e37',
+  },
+  overrides: {
+    userColor: '#155896', assistantColor: '#1d2c3a', muted: '#48576a',
+    systemColor: '#48576a', inlineCode: '#15627d', brandColor: '#155896',
+  },
+  fallback: {
+    primary: 'blue', secondary: 'magenta', success: 'green',
+    warning: 'yellow', error: 'red', dim: 'gray',
+    pulseQuiet: 'gray', pulseActive: 'blue', pulseAlert: 'red',
+  },
+  fallbackOverrides: { assistantColor: 'black', muted: 'black', systemColor: 'black', inlineCode: 'blue' },
+}
+
 export const THEME_PALETTES = {
+  'tianshu-dark': TIANSHU_DARK,
+  'tianshu-light': TIANSHU_LIGHT,
   pastel: PASTEL,
   cyberpunk: CYBERPUNK,
   observatory: OBSERVATORY,

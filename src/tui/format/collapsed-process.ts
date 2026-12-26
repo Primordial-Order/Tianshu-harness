@@ -6,9 +6,28 @@ import { useAsciiGlyphs } from '../term-caps.js'
 import { collapsedTitleColumns, formatCollapsedToolDetailLine } from './tool-card.js'
 import { formatCollapsedGroup, type CollapsedReadSearchGroup } from './collapsed-read-search.js'
 import { formatCollapsedBashGroup, type CollapsedBashGroup } from './collapsed-bash.js'
+import { readSummary } from './read-summary.js'
 import { EXPAND_HINT } from '../truncation-marker.js'
 
 export const PROCESS_TOOL_LIMIT = 16
+
+/** Count individual results in launch order, independent of parallel batch or paint boundaries. */
+export class ProcessWindow {
+  private count = 0
+  private chars = 0
+
+  get empty(): boolean { return this.count === 0 }
+  reset(): void { this.count = 0; this.chars = 0 }
+
+  /** Returns true when this result closes a segment. */
+  append(content?: string): boolean {
+    this.count++
+    this.chars += content?.length ?? 0
+    if (this.count < PROCESS_TOOL_LIMIT && this.chars < 256 * 1024) return false
+    this.reset()
+    return true
+  }
+}
 
 export type CollapsedProcessSegment =
   | { kind: 'read-search'; group: CollapsedReadSearchGroup }
@@ -91,7 +110,9 @@ export function formatCollapsedProcess(input: FormatCollapsedProcessInput): stri
   const width = collapsedTitleColumns(input.columns, hint) - 1
   const wide = { ambiguousAsWide: ambiguousWideEnabled() }
   const dir = sharedDirectory(process, input.cwd)
-  const label = [...(dir ? [full + ' · ' + dir] : []), full, `${counts} · ${elapsed}`, counts].find(
+  const read = reads === tools ? readSummary(process.readGroups.flatMap(g => g.entries)
+    .filter(entry => entry.completed).map(entry => ({ name: entry.toolName, input: entry.input })), input.cwd, width - 3) : undefined
+  const label = read ?? [...(dir ? [full + ' · ' + dir] : []), full, `${counts} · ${elapsed}`, counts].find(
     text => displayWidth(`${glyph} ${text}`, wide) <= width,
   ) ?? `${tools} 项`
   const summary = color(glyph, theme.success) + ' ' + color(label, theme.muted)

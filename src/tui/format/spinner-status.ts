@@ -112,6 +112,7 @@ export interface SpinnerStatusInput {
    * job-await 如实化同族，grok-build 的相位标签同构）。
    */
   activityLabel?: string
+  hideElapsed?: boolean
   /**
    * 终端列数：给定时 activityLabel 按「整行 ≤ columns-1」裁剪，保证耗时不被
    * 尾部截断（见 clipActivityLabel）。省略则不做宽度适配。
@@ -128,11 +129,11 @@ export function formatSpinnerStatus(input: SpinnerStatusInput, theme: RivetTheme
     const text = `${frame} 等待审批 ${toolName} · ${formatElapsedHuman(waitMs)}`
     return color(text, theme.warning)
   }
-  const elapsedText = formatElapsedHuman(input.elapsedMs)
+  const elapsedText = input.hideElapsed ? '' : formatElapsedHuman(input.elapsedMs)
   const label = input.activityLabel
     ? clipActivityLabel(input.activityLabel, input.columns, frame, elapsedText)
     : input.phase === 'streaming' ? '正在生成…' : input.phase === 'waiting' ? '等待响应…' : `${verbFor(input.elapsedMs)}…`
-  const text = `${frame} ${label} ${elapsedText}`
+  const text = [frame, label, elapsedText].filter(Boolean).join(' ')
   const phaseColor: Record<SpinnerPhase, string> = {
     idle: theme.muted,
     thinking: theme.muted,
@@ -209,6 +210,7 @@ export function formatJobAwaitWait(call: JobAwaitCall, jobRow: JobRow | undefine
 
 export function formatTurnWorkSummary(input: {
   issue?: string
+  label?: string
   elapsedMs: number
   inputTokens?: number
   outputTokens?: number
@@ -221,5 +223,5 @@ export function formatTurnWorkSummary(input: {
     : input.inputTokens !== undefined ? `${formatTokenCount(input.inputTokens)} in`
       : input.outputTokens !== undefined ? `${formatTokenCount(input.outputTokens)} out` : ''
   // 颜色层级：glyph 是完成指示（accent），耗时/token 是元信息（muted）。
-  return `${color(input.issue ? '!' : glyph, input.issue ? theme.warning : theme.primary)} ${color(`${input.issue ?? '完成'} · ${elapsed}`, theme.muted)}${tokens ? ' ' + color(`· ${tokens}`, theme.muted) : ''}`
+  return `${color(input.issue ? '!' : glyph, input.issue ? theme.warning : theme.primary)} ${color(`${input.issue ?? input.label ?? '完成'} · ${elapsed}`, theme.muted)}${tokens ? ' ' + color(`· ${tokens}`, theme.muted) : ''}`
 }

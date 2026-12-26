@@ -14,6 +14,7 @@
  */
 
 import chalk from 'chalk'
+import { autoThemeFor, parseColorFgBg, type TerminalBackground } from './theme-detect.js'
 import { isCapturedPty } from './terminal-profile.js'
 import {
   THEME_PALETTES,
@@ -143,7 +144,7 @@ const customThemes = new Map<string, ThemeEntry>()
 /** 注册自定义主题（不含 `custom:` 前缀的裸名）。覆盖同名旧注册。 */
 export function registerCustomTheme(name: string, input: CustomThemeInput): void {
   const background = input.background ?? 'dark'
-  const baseName: ThemeName = input.base && input.base in THEME_PALETTES
+  const baseName: ThemeName = input.base && Object.hasOwn(THEME_PALETTES, input.base)
     ? input.base
     : (background === 'light' ? 'paper' : 'cobalt')
   const baseDef = THEME_PALETTES[baseName]
@@ -175,15 +176,19 @@ export function clearCustomThemes(): void {
 /** 解析主题条目：内置名或 `custom:<name>`。未知名返回 undefined。 */
 export function resolveThemeEntry(name: string): ThemeEntry | undefined {
   if (name.startsWith('custom:')) return customThemes.get(name.slice('custom:'.length))
-  return (THEMES as Record<string, ThemeEntry>)[name]
+  const key = name === 'auto' ? autoThemeFor(terminalBackground) : name
+  return Object.hasOwn(THEMES, key) ? THEMES[key as ThemeName] : undefined
 }
 
 // ── 主题切换 ───────────────────────────────────────────────────────
 
-/** 进程内默认主题（未配置 ui.theme 时的落点）。2026-09 用户要求换回 cobalt
- *  ——它在 2026-07-07~07-17 本就是默认（后被 graphite 取代，09-10 短暂换过
- *  cyberpunk）。cobalt 的定位即「视觉极度舒适」的冷调中性，适合做默认。 */
-let activeTheme: string = 'cobalt'
+// Keep the preference separate from the detected color scheme.
+let activeTheme: string = 'auto'
+let terminalBackground = parseColorFgBg(process.env.COLORFGBG) ?? 'dark'
+
+export function setTerminalBackground(value: TerminalBackground): void {
+  terminalBackground = value
+}
 
 /** 切换主题。接受内置名或 `custom:<name>`；未知名 no-op 并返回 false。 */
 export function setTheme(name: ThemeName | (string & {})): boolean {
@@ -196,14 +201,23 @@ export function getActiveThemeName(): string {
   return activeTheme
 }
 
-/** 当前主题面向的终端背景。 */
+export function usesTianshuPalette(): boolean {
+  return activeTheme === 'auto' || activeTheme === 'tianshu-dark' || activeTheme === 'tianshu-light'
+}
+
 export function getActiveThemeBackground(): 'dark' | 'light' {
   return resolveThemeEntry(activeTheme)?.background ?? 'dark'
 }
 
+export function themePreview(name: string): RivetTheme | undefined {
+  const entry = resolveThemeEntry(name)
+  const basic = name.endsWith('-ansi') || isCapturedPty() || chalk.level === 1
+  return basic ? entry?.fallback : entry?.truecolor
+}
+
 export function getTheme(colorLevel?: number): RivetTheme {
   const level = isCapturedPty() ? Math.min(1, colorLevel ?? chalk.level) : colorLevel ?? chalk.level
-  const entry = resolveThemeEntry(activeTheme) ?? THEMES.cobalt
+  const entry = resolveThemeEntry(activeTheme) ?? THEMES[autoThemeFor(terminalBackground)]
   // level 2（256 色）走 truecolor 轨：ansi.ts fg() 会现场量化为 38;5。
   return level >= 2 && !activeTheme.endsWith('-ansi') ? entry.truecolor : entry.fallback
 }

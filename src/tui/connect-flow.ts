@@ -25,6 +25,8 @@ import { PROVIDER_PRESETS, providerPresetKeys, isProviderPresetKey, type Provide
 import { matchModelIds, type ModelMatchResult } from '../api/model-id-matcher.js'
 import { aliasTableWithProbeInfos, isVisionCapableId, type ProbeReport } from '../api/provider-probe.js'
 import { normalizeBaseUrl } from '../api/endpoint-map.js'
+import { connectText, presetText, type ConnectLabel } from './connect-labels.js'
+import type { CockpitLang } from './cockpit/labels.js'
 import type { ConnectDraft, ConnectDraftCollected } from './connect-draft.js'
 import { matchDescription, probeReportLines, capabilityLines, type ProbeLine } from './connect-flow-render.js'
 export type { ProbeLine }
@@ -67,6 +69,7 @@ export interface ConnectFormField {
 
 /** What the TUI overlay should render for the current step. */
 export interface ConnectView {
+  providerPicker?: boolean
   kind: ConnectStepKind
   title: string
   subtitle?: string
@@ -223,31 +226,32 @@ const DRAFT_RESUME_CHOICE = 'resume'
 const DRAFT_DISCARD_CHOICE = 'discard'
 
 /** Human label per phase, used by the draft-resume progress summary. */
-const DRAFT_PHASE_LABEL: Record<string, string> = {
-  'pick-existing': '选择服务商',
-  'preset-billing': '选择计费模式',
-  'preset-apikey': '输入 API 密钥',
-  'preset-endpoint': '确认服务地址',
-  'preset-probing': '凭证探测',
-  'probe-report': '连通性测试',
-  'preset-models': '选择模型',
-  'capability': '能力检测',
-  'ask-default': '设为默认',
-  'confirm': '确认保存',
-  'diy-protocol': '选择协议类型',
-  'diy-url': '填写 API 地址',
-  'diy-apikey': '输入 API Key',
-  'diy-probing': '端点探测',
-  'diy-probe-failed': '端点探测',
-  'diy-models': '选择模型',
-  'diy-model': '填写模型型号',
-  'diy-context': '填写上下文长度',
-  'diy-vision': '视觉能力',
-  'diy-thinking': '深度思考能力',
-  'diy-name': '服务商命名',
+const DRAFT_PHASE_LABEL: Record<string, ConnectLabel> = {
+  'pick-existing': 'chooseProvider',
+  'preset-billing': 'billing',
+  'preset-apikey': 'apiKey',
+  'preset-endpoint': 'endpoint',
+  'preset-probing': 'verify',
+  'probe-report': 'connection',
+  'preset-models': 'model',
+  'capability': 'capabilities',
+  'ask-default': 'makeDefault',
+  'confirm': 'save',
+  'diy-protocol': 'protocol',
+  'diy-url': 'address',
+  'diy-apikey': 'key',
+  'diy-probing': 'testEndpoint',
+  'diy-probe-failed': 'testEndpoint',
+  'diy-models': 'model',
+  'diy-model': 'modelName',
+  'diy-context': 'window',
+  'diy-vision': 'vision',
+  'diy-thinking': 'reasoning',
+  'diy-name': 'name',
 }
 
-function presetProviderOptions(): ConnectChoiceOption[] {
+function presetProviderOptions(lang: CockpitLang): ConnectChoiceOption[] {
+  const t = connectText(lang), en = lang === 'en'
   const rank = (k: ProviderPresetKey): number => (RECOMMENDED_PRESETS.includes(k) ? 0 : 1)
   const options: ConnectChoiceOption[] = providerPresetKeys
     .slice()
@@ -257,24 +261,24 @@ function presetProviderOptions(): ConnectChoiceOption[] {
       const oauth = preset.provider.auth?.type === 'oauth'
       return {
         id: key,
-        label: oauth ? `${preset.label}（OAuth 登录）` : preset.label,
+        label: en ? presetText(preset.label, lang) + (oauth ? ' (OAuth)' : '') : oauth ? `${preset.label}（OAuth 登录）` : preset.label,
         description: preset.keyless
-          ? `免密钥 · ${preset.provider.baseUrl}`
+          ? `${en ? 'No key required' : '免密钥'} · ${preset.provider.baseUrl}`
           : preset.billingModes && preset.billingModes.length > 0
-            ? `计费模式可选 · ${preset.billingModes.map(m => m.label).join(' / ')}`
+            ? `${en ? 'Billing' : '计费模式可选'} · ${preset.billingModes.map(m => presetText(m.label, lang)).join(' / ')}`
             : preset.provider.baseUrl,
         recommended: RECOMMENDED_PRESETS.includes(key),
       }
     })
   options.push({
     id: OPENAI_COMPAT_CHOICE,
-    label: 'OpenAI API 兼容…',
-    description: '网关 / 中转等 OpenAI 兼容端点——填地址与密钥，自动探测模型',
+    label: t('compatible'),
+    description: t('compatibleHint'),
   })
   options.push({
     id: CUSTOM_CHOICE,
-    label: '自定义服务商…',
-    description: 'OpenAI 兼容 / Anthropic 原生——先选协议，再填地址与密钥，自动探测模型',
+    label: t('custom'),
+    description: t('customHint'),
   })
   return options
 }
@@ -308,6 +312,7 @@ interface RestoredState {
 
 export class ConnectFlow {
   private phase: Phase = 'provider'
+  private readonly t: ReturnType<typeof connectText>
   private readonly collected: Collected = {}
   private pendingRestore?: RestoredState
   private draftRejectedFlag = false
@@ -333,7 +338,9 @@ export class ConnectFlow {
     draft?: ConnectDraft,
     restoredKey?: string,
     private readonly currentDefault?: string,
+    readonly lang: CockpitLang = 'zh',
   ) {
+    this.t = connectText(lang)
     if (draft) {
       const restored = this.normalizeDraft(draft, restoredKey)
       if (restored) {
@@ -686,14 +693,16 @@ export class ConnectFlow {
 
   /** n 是全路径编号（diy 9 步：协议 > 地址 > 密钥 > 探测 > 报告 > 模型 > 思考 > 命名 > 确认）；加模型路径少 url/apikey 两步，显示 n-1 / 3。 */
   private diyStepLabel(n: number): string {
-    return this.collected.existingProvider ? `步骤 ${n - 1} / 3` : `步骤 ${n} / 9`
+    const step = this.lang === 'en' ? 'Step' : '步骤'
+    return this.collected.existingProvider ? `${step} ${n - 1} / 3` : `${step} ${n} / 9`
   }
 
   /** preset 路径编号。n 取 6 步骨架的序号；带计费模式步的 preset 整体后移一位（共 7 步）。 */
   private presetStepLabel(n: number): string {
     const key = this.collected.presetKey
     const hasBilling = !!key && (PROVIDER_PRESETS[key].billingModes?.length ?? 0) > 0
-    return hasBilling ? `步骤 ${n + 1} / 7` : `步骤 ${n} / 6`
+    const step = this.lang === 'en' ? 'Step' : '步骤'
+    return hasBilling ? `${step} ${n + 1} / 7` : `${step} ${n} / 6`
   }
 
   /** 未知模型高级子步沿用模型选择步的编号——总步数不因补参而变。 */
@@ -745,64 +754,69 @@ export class ConnectFlow {
 
   /** The view for the current step. */
   view(): ConnectView {
+    const en = this.lang === 'en'
+    const configHint = en ? 'Paste your key. Saved separately (0600). The config holds a reference.' : CONFIG_HINT
     switch (this.phase) {
       case 'draft': {
         const r = this.pendingRestore
-        const label = r ? (DRAFT_PHASE_LABEL[r.phase] ?? r.phase) : '上次进度'
+        const step = r && DRAFT_PHASE_LABEL[r.phase]
+        const label = step ? this.t(step) : r?.phase ?? this.t('progress')
+        const preset = r?.collected.presetKey && PROVIDER_PRESETS[r.collected.presetKey]
         const detail = r
           ? (r.collected.baseUrl
-            ?? (r.collected.presetKey ? PROVIDER_PRESETS[r.collected.presetKey]?.label : undefined)
+            ?? (preset ? presetText(preset.label, this.lang) : undefined)
             ?? r.collected.existingProvider
             ?? '')
           : ''
         return {
           kind: 'choice',
-          title: '发现上次的配置进度',
-          subtitle: `上次进行到：${label}${detail ? `（${detail}）` : ''}`,
+          title: this.t('resumeTitle'),
+          subtitle: en ? `Resume at ${label}${detail ? ` (${detail})` : ''}` : `上次进行到：${label}${detail ? `（${detail}）` : ''}`,
           options: [
-            { id: DRAFT_RESUME_CHOICE, label: '继续上次配置', recommended: true },
-            { id: DRAFT_DISCARD_CHOICE, label: '重新开始', description: '丢弃已保存的草稿' },
+            { id: DRAFT_RESUME_CHOICE, label: this.t('resume'), recommended: true },
+            { id: DRAFT_DISCARD_CHOICE, label: this.t('restart'), description: this.t('discard') },
           ],
         }
       }
       case 'provider': {
-        const options = presetProviderOptions()
+        const options = presetProviderOptions(this.lang)
         if (this.existing.length > 0) {
           options.push({
             id: ADD_MODEL_CHOICE,
-            label: '为已有服务商添加模型…',
-            description: '给已配置的服务商追加一个模型（不改动现有配置）',
+            label: this.t('addModel'),
+            description: this.t('addModelHint'),
           })
         }
         return {
           kind: 'choice',
-          title: '连接模型服务商',
-          subtitle: '选择一个内置服务商（自动带出接口地址），或自定义',
+          providerPicker: true,
+          title: this.t('connect'),
+          subtitle: this.t('pickHint'),
           options,
         }
       }
       case 'pick-existing':
         return {
           kind: 'choice',
-          title: '为哪个服务商添加模型？',
-          subtitle: '选择已配置的服务商，只需填模型信息（无需 API 地址 / 密钥）',
+          title: this.t('whichProvider'),
+          subtitle: this.t('whichProviderHint'),
           options: this.existing.map(p => ({
             id: p.name,
             label: p.label ?? p.name,
-            description: `${p.modelCount} 个模型`,
+            description: en ? `${p.modelCount} ${p.modelCount === 1 ? 'model' : 'models'}` : `${p.modelCount} 个模型`,
           })),
         }
       case 'preset-billing': {
         const preset = PROVIDER_PRESETS[this.collected.presetKey!]
         return {
           kind: 'choice',
-          title: `选择 ${preset.label} 的计费模式`,
-          subtitle: '不同计费模式对应不同的官方服务地址，下一步将按所选模式预填',
+          title: en ? `Choose a billing plan for ${presetText(preset.label, this.lang)}` : `选择 ${preset.label} 的计费模式`,
+          subtitle: this.t('billingHint'),
           stepLabel: this.presetStepLabel(1),
           options: (preset.billingModes ?? []).map((m, i) => ({
             id: m.id,
-            label: m.label,
-            description: m.description ?? m.baseUrl,
+            label: presetText(m.label, this.lang),
+            description: m.description ? presetText(m.description, this.lang) : m.baseUrl,
             recommended: i === 0,
           })),
         }
@@ -811,8 +825,8 @@ export class ConnectFlow {
         const preset = PROVIDER_PRESETS[this.collected.presetKey!]
         return {
           kind: 'input',
-          title: `输入 ${preset.label} 的 API 密钥`,
-          subtitle: CONFIG_HINT,
+          title: en ? `Enter your ${presetText(preset.label, this.lang)} API key` : `输入 ${preset.label} 的 API 密钥`,
+          subtitle: configHint,
           stepLabel: this.presetStepLabel(2),
           masked: true,
         }
@@ -823,10 +837,10 @@ export class ConnectFlow {
         const hasPlaceholder = url.includes('{')
         return {
           kind: 'input',
-          title: `确认 ${preset.label} 的服务地址`,
+          title: en ? `Confirm the ${presetText(preset.label, this.lang)} endpoint` : `确认 ${preset.label} 的服务地址`,
           subtitle: hasPlaceholder
-            ? '已按所选计费模式的官方地址模板预填——请把 {WorkspaceId} 替换为你的真实业务空间 ID（百炼控制台 → 左侧「业务空间」→ 进入空间查看 ID）'
-            : `已按官方地址预填（${preset.provider.protocol ?? 'openai'} 协议），回车确认或直接修改`,
+            ? this.t('workspaceHint')
+            : en ? `Confirm or edit the default ${preset.provider.protocol ?? 'openai'} endpoint.` : `已按官方地址预填（${preset.provider.protocol ?? 'openai'} 协议），回车确认或直接修改`,
           stepLabel: this.presetStepLabel(2),
           placeholder: url,
           defaultValue: url,
@@ -835,8 +849,8 @@ export class ConnectFlow {
       case 'preset-probing':
         return {
           kind: 'busy',
-          title: '正在校验凭证并获取模型列表…',
-          subtitle: '拉取模型列表并做一次最小补全（消耗极少量 token）',
+          title: this.t('checking'),
+          subtitle: this.t('checkingHint'),
           stepLabel: this.presetStepLabel(3),
         }
       case 'probe-report': {
@@ -850,30 +864,36 @@ export class ConnectFlow {
         if (usable) {
           options.push({
             id: 'continue',
-            label: isPresetPath ? (afterModels ? '继续保存确认' : '继续选择模型') : '继续',
+            label: isPresetPath ? (afterModels ? this.t('review') : this.t('pickModels')) : this.t('next'),
             recommended: true,
           })
         }
         if (isPresetPath) {
-          if (!usable) options.push({ id: 'rekey', label: '重新输入 API Key', recommended: true })
-          else options.push({ id: 'rekey', label: '重新输入 API Key' })
-          options.push({ id: 'edit-url', label: '修改服务地址', description: this.presetBaseUrl() })
-          if (!usable) options.push({ id: 'save-anyway', label: '跳过探测直接保存', description: '不校验端点；配置仍可事后用 /connect 修正' })
+          if (!usable) options.push({ id: 'rekey', label: this.t('rekey'), recommended: true })
+          else options.push({ id: 'rekey', label: this.t('rekey') })
+          options.push({ id: 'edit-url', label: this.t('editEndpoint'), description: this.presetBaseUrl() })
+          if (!usable) options.push({ id: 'save-anyway', label: this.t('saveAnyway'), description: this.t('saveAnywayHint') })
         } else if (keylessPreset) {
-          options.push({ id: 'edit-url', label: '修改服务地址', description: this.presetBaseUrl(), ...(!usable ? { recommended: true } : {}) })
+          options.push({ id: 'edit-url', label: this.t('editEndpoint'), description: this.presetBaseUrl(), ...(!usable ? { recommended: true } : {}) })
         } else {
-          options.push({ id: 'rekey', label: '重新输入 API Key' })
+          options.push({ id: 'rekey', label: this.t('rekey') })
         }
         // 补全失败但拉到了模型列表 → 换一个型号重探（聚合站常见：建议型号没收录）。
         if (report && !report.completionOk && report.models.length > 0) {
-          options.push({ id: 'reprobe-pick', label: '换个模型重探', description: `从探测到的 ${report.models.length} 个型号里另选一个再试` })
+          options.push({
+            id: 'reprobe-pick', label: this.t('retry'),
+            description: en ? `Choose another of the ${report.models.length} detected models.` : `从探测到的 ${report.models.length} 个型号里另选一个再试`,
+          })
         }
+        const endpoint = preset
+          ? `${presetText(preset.label, this.lang)} · ${this.collected.baseUrl ?? this.presetBaseUrl()}`
+          : this.collected.baseUrl ?? ''
         return {
           kind: 'choice',
-          title: usable ? '连通性测试通过' : '连通性测试未通过',
-          subtitle: `${preset ? `${preset.label} · ${this.collected.baseUrl ?? this.presetBaseUrl()}` : this.collected.baseUrl}${this.collected.urlNormalized ? '（已规范化：去除请求路径尾段）' : ''}`,
+          title: usable ? this.t('passed') : this.t('failed'),
+          subtitle: endpoint + (this.collected.urlNormalized ? this.t('normalized') : ''),
           stepLabel: isPresetPath ? this.presetStepLabel(3) : this.diyStepLabel(5),
-          report: report ? probeReportLines(report) : undefined,
+          report: report ? probeReportLines(report, this.lang) : undefined,
           options,
         }
       }
@@ -887,13 +907,13 @@ export class ConnectFlow {
         const isPresetPath = !!preset && !preset.keyless
         return {
           kind: 'choice',
-          title: '选择重探用的模型',
-          subtitle: '回车即用所选型号重新探测；视觉真测需选识图/多模态型号',
+          title: this.t('pickRetry'),
+          subtitle: this.t('pickRetryHint'),
           stepLabel: isPresetPath ? this.presetStepLabel(3) : this.diyStepLabel(5),
           options: sorted.map((id, i) => ({
             id,
             label: id,
-            description: isVisionCapableId(id) ? '识图/多模态（别名表认识，可跑视觉真测）' : undefined,
+            description: isVisionCapableId(id) ? this.t('visionKnown') : undefined,
             ...(i === firstVisionIdx ? { recommended: true } : {}),
           })),
         }
@@ -904,15 +924,15 @@ export class ConnectFlow {
         const templateIds = new Set((preset.provider.models ?? []).map(m => m.id))
         return {
           kind: 'multi-choice',
-          title: '选择要添加的模型',
+          title: this.t('chooseModels'),
           subtitle: preset.aggregator
-            ? '聚合平台模型多——默认全不选；输入关键字过滤，Ctrl+A 全选'
-            : '预设模型已勾选；探测新发现的按别名表回填元数据，空格可调整',
+            ? this.t('aggregatorHint')
+            : this.t('modelsHint'),
           stepLabel: this.presetStepLabel(4),
           options: this.filteredModelIndexes(probed).map(i => ({
             id: String(i),
             label: probed[i]!.rawId,
-            description: `${templateIds.has(probed[i]!.rawId) ? '预设' : '探测发现'} · ${matchDescription(probed[i]!.match)}`,
+            description: `${templateIds.has(probed[i]!.rawId) ? this.t('preset') : this.t('detected')} · ${matchDescription(probed[i]!.match, this.lang)}`,
             checked: probed[i]!.checked,
           })),
           filter: this.modelsFilter,
@@ -922,46 +942,46 @@ export class ConnectFlow {
       case 'capability': {
         const preset = PROVIDER_PRESETS[this.collected.presetKey!]
         const picked = this.collected.probedModels ?? []
-        const names = picked.map(p => p.rawId).slice(0, 3).join('、') || preset.defaultModelId
+        const names = picked.map(p => p.rawId).slice(0, 3).join(en ? ', ' : '、') || preset.defaultModelId
         return {
           kind: 'choice',
-          title: '能力检测',
-          subtitle: `${preset.label} · ${names}`,
+          title: this.t('capabilities'),
+          subtitle: `${presetText(preset.label, this.lang)} · ${names}`,
           stepLabel: this.presetStepLabel(5),
           report: this.collected.probeReport
-            ? capabilityLines(this.collected.probeReport, picked, preset)
+            ? capabilityLines(this.collected.probeReport, picked, preset, this.lang)
             : undefined,
           options: [
-            { id: 'continue', label: '继续保存确认', recommended: true },
-            { id: 'back', label: '返回模型选择' },
+            { id: 'continue', label: this.t('review'), recommended: true },
+            { id: 'back', label: this.t('backToModels') },
           ],
         }
       }
       case 'ask-default': {
         const presetPath = !!this.collected.presetKey && !PROVIDER_PRESETS[this.collected.presetKey].keyless
-        const target = this.targetProviderName() ?? '新服务商'
+        const target = this.targetProviderName() ?? this.t('newProvider')
         return {
           kind: 'choice',
-          title: '设为默认服务商？',
-          subtitle: `当前默认是 ${this.currentDefault}——保存后可随时用 /model 切换`,
+          title: this.t('defaultPrompt'),
+          subtitle: en ? `Current default · ${this.currentDefault}. Switch later with /model.` : `当前默认是 ${this.currentDefault}——保存后可随时用 /model 切换`,
           stepLabel: presetPath ? this.presetStepLabel(6) : this.diyStepLabel(9),
           options: [
-            { id: 'yes', label: `是，以后默认用 ${target}`, recommended: true },
-            { id: 'no', label: `否，只添加，默认仍是 ${this.currentDefault}` },
-            { id: 'back', label: '返回上一步' },
+            { id: 'yes', label: en ? `Use ${target} by default` : `是，以后默认用 ${target}`, recommended: true },
+            { id: 'no', label: en ? `Keep ${this.currentDefault} as the default` : `否，只添加，默认仍是 ${this.currentDefault}` },
+            { id: 'back', label: this.t('back') },
           ],
         }
       }
       case 'confirm': {
         return {
           kind: 'choice',
-          title: '确认保存配置',
+          title: this.t('reviewTitle'),
           subtitle: this.confirmSummary(),
           stepLabel: this.confirmStepLabel(),
           options: [
-            { id: 'save', label: '确认并保存', recommended: true },
-            { id: 'advanced', label: '高级设置…', description: '超时 / 重试 / 温度 / 代理——仅少数场景需要' },
-            { id: 'back', label: '返回上一步' },
+            { id: 'save', label: this.t('saveNow'), recommended: true },
+            { id: 'advanced', label: this.t('advancedMore'), description: this.t('advancedHint') },
+            { id: 'back', label: this.t('back') },
           ],
         }
       }
@@ -969,127 +989,129 @@ export class ConnectFlow {
         const adv = this.collected.advanced ?? {}
         return {
           kind: 'choice',
-          title: '高级设置',
-          subtitle: '按需调整；「完成」返回确认步',
+          title: this.t('advanced'),
+          subtitle: this.t('advancedHelp'),
           stepLabel: this.confirmStepLabel(),
           options: [
-            { id: 'requestTimeoutMs', label: '请求超时', description: adv.requestTimeoutMs !== undefined ? `${adv.requestTimeoutMs} ms` : '未设置（内置 10 分钟硬顶）' },
-            { id: 'maxBodyBytes', label: '请求体上限', description: adv.maxBodyBytes !== undefined ? `${adv.maxBodyBytes} 字节` : '未设置（不限制）' },
-            { id: 'maxRetries', label: '重试次数', description: adv.maxRetries !== undefined ? `${adv.maxRetries} 次` : '未设置（按错误类别默认）' },
-            { id: 'temperature', label: '采样温度', description: adv.temperature !== undefined ? String(adv.temperature) : '未设置（思考模式下不生效）' },
-            { id: 'proxy', label: 'HTTP 代理', description: adv.proxy ?? '未设置（跟随全局 network.proxy）' },
-            { id: 'done', label: '完成', recommended: true },
+            { id: 'requestTimeoutMs', label: this.t('timeout'), description: adv.requestTimeoutMs !== undefined ? `${adv.requestTimeoutMs} ms` : this.t('timeoutDefault') },
+            { id: 'maxBodyBytes', label: this.t('bodyLimit'), description: adv.maxBodyBytes === undefined
+              ? this.t('unlimited') : `${adv.maxBodyBytes} ${en ? 'bytes' : '字节'}` },
+            { id: 'maxRetries', label: this.t('retries'), description: adv.maxRetries === undefined
+              ? this.t('retriesDefault') : String(adv.maxRetries) + (en ? '' : ' 次') },
+            { id: 'temperature', label: this.t('temperature'), description: adv.temperature !== undefined ? String(adv.temperature) : this.t('temperatureDefault') },
+            { id: 'proxy', label: this.t('proxy'), description: adv.proxy ?? this.t('proxyDefault') },
+            { id: 'done', label: this.t('done'), recommended: true },
           ],
         }
       }
       case 'advanced-request-timeout':
         return {
           kind: 'input',
-          title: '高级设置：请求超时',
-          subtitle: '单次流式请求的总时限（毫秒），替换内置 10 分钟硬顶；回车清空 = 恢复内置',
+          title: this.t('editTimeout'),
+          subtitle: this.t('timeoutHelp'),
           stepLabel: this.confirmStepLabel(),
-          placeholder: '例如 300000',
+          placeholder: this.t('timeoutExample'),
         }
       case 'advanced-max-body-bytes':
         return {
           kind: 'input',
-          title: '高级设置：请求体上限',
-          subtitle: '发送前体积护栏（字节）。超限先截断历史工具输出、仍超限则报可行动错误；留空 = 不限制（默认）',
+          title: this.t('editBody'),
+          subtitle: this.t('bodyHelp'),
           stepLabel: this.confirmStepLabel(),
-          placeholder: '例如 4194304（4MB）',
+          placeholder: this.t('bodyExample'),
         }
       case 'advanced-max-retries':
         return {
           kind: 'input',
-          title: '高级设置：重试次数',
-          subtitle: '可重试错误（限流/超时/网络抖动）的最大重试次数，0 = 禁用；回车清空 = 按错误类别默认（细粒度退避与客户端限速见 config 的 retry 块）',
+          title: this.t('editRetries'),
+          subtitle: this.t('retryHelp'),
           stepLabel: this.confirmStepLabel(),
           placeholder: '0–20',
         }
       case 'advanced-temperature':
         return {
           kind: 'input',
-          title: '高级设置：采样温度',
-          subtitle: '0–2，例如 0 = 贪心解码；思考模式下不注入（推理服务端拒绝调温）；回车清空 = 用服务端默认',
+          title: this.t('editTemp'),
+          subtitle: this.t('tempHelp'),
           stepLabel: this.confirmStepLabel(),
           placeholder: '0–2',
         }
       case 'advanced-proxy':
         return {
           kind: 'input',
-          title: '高级设置：HTTP 代理',
-          subtitle: '该服务商专用代理，优先于全局 network.proxy；回车清空 = 取消',
+          title: this.t('editProxy'),
+          subtitle: this.t('proxyHelp'),
           stepLabel: this.confirmStepLabel(),
           placeholder: 'http://127.0.0.1:7890',
         }
       case 'diy-protocol':
         return {
           kind: 'choice',
-          title: '选择 API 协议',
-          subtitle: '大多数中转/网关是 OpenAI 兼容协议；Anthropic 原生端点选第二项；只有 /v1/responses 的端点选第三项；Google Gemini 原生选第四项',
+          title: this.t('chooseProtocol'),
+          subtitle: this.t('chooseProtocolHelp'),
           stepLabel: this.diyStepLabel(1),
           options: [
-            { id: 'openai', label: 'OpenAI 兼容（/v1/chat/completions）', recommended: true },
-            { id: 'anthropic', label: 'Anthropic 原生（/v1/messages）' },
-            { id: 'openai-responses', label: 'OpenAI Responses（/v1/responses）' },
-            { id: 'gemini', label: 'Google Gemini（/v1beta）' },
+            { id: 'openai', label: this.t('openai'), recommended: true },
+            { id: 'anthropic', label: this.t('anthropic') },
+            { id: 'openai-responses', label: en ? 'OpenAI Responses (/v1/responses)' : 'OpenAI Responses（/v1/responses）' },
+            { id: 'gemini', label: en ? 'Google Gemini (/v1beta)' : 'Google Gemini（/v1beta）' },
           ],
         }
       case 'diy-url':
         return {
           kind: 'input',
-          title: '输入服务商 API 地址',
+          title: this.t('baseURL'),
           subtitle: this.collected.protocol === 'anthropic'
-            ? '例如 https://api.anthropic.com（协议：Anthropic 原生）'
+            ? this.t('anthropicURL')
             : this.collected.protocol === 'openai-responses'
-              ? '例如 https://api.openai.com/v1（协议：Responses；可粘贴完整 /v1/responses 地址）'
+              ? this.t('responsesURL')
               : this.collected.protocol === 'gemini'
-                ? '例如 https://generativelanguage.googleapis.com/v1beta（协议：Gemini 原生）'
-                : '例如 https://api.deepseek.com/v1（可粘贴）',
+                ? this.t('geminiURL')
+                : this.t('openaiURL'),
           stepLabel: this.diyStepLabel(2),
           placeholder: this.collected.protocol === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta' : 'https://',
         }
       case 'diy-apikey':
         return {
           kind: 'input',
-          title: '输入 API Key',
-          subtitle: `${CONFIG_HINT}；本地端点（Ollama/vLLM）可直接回车跳过`,
+          title: this.t('key'),
+          subtitle: en ? `Local endpoint? Press Enter to skip the key. ${configHint}` : `${configHint}；本地端点（Ollama/vLLM）可直接回车跳过`,
           stepLabel: this.diyStepLabel(3),
           masked: true,
         }
       case 'diy-probing':
         return {
           kind: 'busy',
-          title: '正在探测端点…',
-          subtitle: '拉取模型列表（GET /models）并做一次最小补全，消耗极少量 token',
+          title: this.t('probing'),
+          subtitle: this.t('probeHint'),
           stepLabel: this.diyStepLabel(4),
         }
       case 'diy-probe-failed':
         return {
           kind: 'choice',
-          title: '端点探测未成功',
-          subtitle: this.collected.probeError ?? '未能获取模型列表',
+          title: this.t('probeFailed'),
+          subtitle: this.collected.probeError ?? this.t('noModels'),
           stepLabel: this.diyStepLabel(4),
           options: [
             ...(/endpoint_(private_network_denied|dns_unverified)/.test(this.collected.probeError ?? '') ? [
-              { id: 'allow-private', label: '允许此地址访问本机/局域网并重新探测', description: this.collected.baseUrl },
-              { id: 'trust-proxy', label: '信任当前代理 DNS 并重新探测', description: '只在实际经过当前代理时生效；不能固定代理解析的 IP' },
+              { id: 'allow-private', label: this.t('allowLocal'), description: this.collected.baseUrl },
+              { id: 'trust-proxy', label: this.t('trustDNS'), description: this.t('trustHint') },
             ] : []),
-            { id: 'manual', label: '手动输入模型型号', description: '跳过探测，直接填写模型信息' },
-            { id: 'back', label: '返回修改 API 地址', description: '地址可能缺 /v1 后缀或拼写有误' },
+            { id: 'manual', label: this.t('manual'), description: this.t('manualHint') },
+            { id: 'back', label: this.t('editURL'), description: this.t('editURLHint') },
           ],
         }
       case 'diy-models': {
         const probed = this.collected.probedModels ?? []
         return {
           kind: 'multi-choice',
-          title: '选择要添加的模型',
-          subtitle: '探测到的模型已按别名表回填元数据；空格取消不需要的项，输入关键字过滤',
+          title: this.t('chooseModels'),
+          subtitle: this.t('foundHint'),
           stepLabel: this.diyStepLabel(6),
           options: this.filteredModelIndexes(probed).map(i => ({
             id: String(i),
             label: probed[i]!.rawId,
-            description: matchDescription(probed[i]!.match),
+            description: matchDescription(probed[i]!.match, this.lang),
             checked: probed[i]!.checked,
           })),
           filter: this.modelsFilter,
@@ -1104,30 +1126,38 @@ export class ConnectFlow {
         const partialKnown = queued?.match.entry !== undefined
         const d = this.advancedDraft
         const fields: ConnectFormField[] = [
-          { id: 'contextWindow', kind: 'text', label: '上下文窗口', value: d.contextWindow, hint: `官方文档的真实值；回车用默认 ${DEFAULT_CONTEXT_WINDOW}` },
-          { id: 'maxTokens', kind: 'text', label: '最大输出 tokens', value: d.maxTokens, hint: `单次输出上限，不得超过窗口；默认 ${DEFAULT_ADVANCED_MAX_OUTPUT}` },
+          {
+            id: 'contextWindow', kind: 'text', label: this.t('context'), value: d.contextWindow,
+            hint: en ? `Check the provider docs. Default ${DEFAULT_CONTEXT_WINDOW}` : `官方文档的真实值；回车用默认 ${DEFAULT_CONTEXT_WINDOW}`,
+          },
+          {
+            id: 'maxTokens', kind: 'text', label: this.t('maxOutput'), value: d.maxTokens,
+            hint: en ? `Must fit the context window. Default ${DEFAULT_ADVANCED_MAX_OUTPUT}` : `单次输出上限，不得超过窗口；默认 ${DEFAULT_ADVANCED_MAX_OUTPUT}`,
+          },
           {
             id: 'template',
             kind: 'toggle',
-            label: '能力模板',
-            value: d.template === 'generic' ? '通用文本模型（无思考输出）' : '推理模型（reasoning_content 返回思考）',
-            hint: '决定思考路由配置，拿不准选「通用文本」',
+            label: this.t('template'),
+            value: d.template === 'generic' ? this.t('textProfile') : this.t('reasonProfile'),
+            hint: this.t('profileHint'),
           },
         ]
         if (rest > 0) {
           fields.push({
             id: 'applyRest',
             kind: 'toggle',
-            label: `套用到其余 ${rest} 个未知模型`,
-            value: d.applyRest ? '是' : '否',
+            label: en ? `Apply to ${rest} other unknown models` : `套用到其余 ${rest} 个未知模型`,
+            value: d.applyRest ? this.t('yes') : this.t('no'),
           })
         }
         return {
           kind: 'form',
-          title: '模型补参',
-          subtitle: partialKnown
-            ? `${rawId}（${idx}/${this.unknownTotal}）官方规格不完整——已预填已知项，核对后 Enter 确认`
-            : `${rawId}（${idx}/${this.unknownTotal}）不在别名表——↑↓ 选字段，数字可直接编辑，Enter 确认`,
+          title: this.t('details'),
+          subtitle: en
+            ? `${rawId} (${idx}/${this.unknownTotal}) · ${partialKnown ? 'Review prefilled details' : 'Enter the model details'} and press Enter.`
+            : partialKnown
+              ? `${rawId}（${idx}/${this.unknownTotal}）官方规格不完整——已预填已知项，核对后 Enter 确认`
+              : `${rawId}（${idx}/${this.unknownTotal}）不在别名表——↑↓ 选字段，数字可直接编辑，Enter 确认`,
           stepLabel: this.advancedStepLabel(),
           fields,
         }
@@ -1135,19 +1165,19 @@ export class ConnectFlow {
       case 'diy-model':
         return {
           kind: 'input',
-          title: '输入模型型号',
+          title: this.t('modelId'),
           subtitle: this.collected.existingProvider
-            ? '例如 deepseek-flash'
-            : '探测未发现模型列表——手动填写一个模型型号（例如 deepseek-flash）',
+            ? this.t('idExample')
+            : this.t('idManual'),
           stepLabel: this.diyStepLabel(this.collected.existingProvider ? 2 : 6),
         }
       case 'diy-context':
         return {
           kind: 'input',
-          title: '模型最大上下文长度 (tokens)',
+          title: this.t('windowTitle'),
           // 上下文窗口驱动自动压缩阈值 —— 必须照模型服务商官方 API 的真实值填。
           // 填小了会过早压缩(丢上下文、碎缓存);填大了会撞 API 上限来不及自救。
-          subtitle: '请照官方 API 文档的真实值填(它决定自动压缩点);DeepSeek V4 填 1000000,回车用默认',
+          subtitle: this.t('windowHelp'),
           stepLabel: this.diyStepLabel(3),
           placeholder: String(DEFAULT_CONTEXT_WINDOW),
           defaultValue: String(DEFAULT_CONTEXT_WINDOW),
@@ -1155,26 +1185,26 @@ export class ConnectFlow {
       case 'diy-vision':
         return {
           kind: 'choice',
-          title: '这个模型支持视觉（识图）吗？',
-          subtitle: '支持图片输入的模型勾「是」，之后可在「识图」配置里选它做识图桥',
+          title: this.t('visionPrompt'),
+          subtitle: this.t('visionHelp'),
           stepLabel: this.diyStepLabel(4),
           options: [
-            { id: 'no', label: '否（纯文本）' },
-            { id: 'yes', label: '是（多模态，可识图）' },
+            { id: 'no', label: this.t('textOnly') },
+            { id: 'yes', label: this.t('images') },
           ],
         }
       case 'diy-thinking': {
         const split = this.collected.reasoningSplitHint === true
         return {
           kind: 'choice',
-          title: '这些模型支持深度思考（reasoning）输出吗？',
+          title: this.t('thinkingPrompt'),
           subtitle: split
-            ? '探测发现端点返回 reasoning_content —— 建议选「支持」'
-            : '支持思考输出的模型会启用思考档路由；不确定选「不支持」',
+            ? this.t('splitHint')
+            : this.t('thinkingHint'),
           stepLabel: this.diyStepLabel(7),
           options: [
-            { id: 'none', label: '不支持（纯文本补全）', recommended: !split },
-            { id: 'split', label: '支持（reasoning_content 分块返回）', recommended: split },
+            { id: 'none', label: this.t('plain'), recommended: !split },
+            { id: 'split', label: this.t('split'), recommended: split },
           ],
         }
       }
@@ -1183,10 +1213,10 @@ export class ConnectFlow {
         const isExisting = this.existing.some(p => p.name === suggested)
         return {
           kind: 'input',
-          title: '给这个服务商起个名字',
+          title: this.t('providerName'),
           subtitle: isExisting
-            ? `建议名「${suggested}」已存在，继续使用将更新已有服务商并同步默认 Key；也可另起新名`
-            : '用于配置与切换（小写字母/数字/-/_），回车用建议名',
+            ? en ? `${suggested} already exists. Keeping this name updates that provider and its default key.` : `建议名「${suggested}」已存在，继续使用将更新已有服务商并同步默认 Key；也可另起新名`
+            : this.t('providerNameHint'),
           stepLabel: this.diyStepLabel(8),
           placeholder: suggested,
           defaultValue: suggested,
@@ -1198,12 +1228,12 @@ export class ConnectFlow {
   /** Space on multi-choice steps: toggle a checkbox. */
   toggle(id: string): ConnectStepResult {
     if (this.phase !== 'diy-models' && this.phase !== 'preset-models') {
-      return { kind: 'error', message: '当前步骤无可勾选项。', view: this.view() }
+      return { kind: 'error', message: this.t('cannotToggle'), view: this.view() }
     }
     const probed = this.collected.probedModels ?? []
     const index = Number.parseInt(id, 10)
     if (!Number.isInteger(index) || index < 0 || index >= probed.length) {
-      return { kind: 'error', message: `未知选项：${id}`, view: this.view() }
+      return { kind: 'error', message: this.lang === 'en' ? `Unknown option ${id}` : `未知选项：${id}`, view: this.view() }
     }
     probed[index]!.checked = !probed[index]!.checked
     return { kind: 'next', view: this.view() }
@@ -1212,11 +1242,11 @@ export class ConnectFlow {
   /** Enter on multi-choice steps: confirm the current checkbox selection. */
   confirm(): ConnectStepResult {
     if (this.phase !== 'diy-models' && this.phase !== 'preset-models') {
-      return { kind: 'error', message: '当前步骤不支持确认操作。', view: this.view() }
+      return { kind: 'error', message: this.t('cannotConfirm'), view: this.view() }
     }
     const picked = (this.collected.probedModels ?? []).filter(p => p.checked)
     if (picked.length === 0) {
-      return { kind: 'error', message: '请至少勾选一个模型（空格勾选，或 Esc 取消）。', view: this.view() }
+      return { kind: 'error', message: this.t('noSelection'), view: this.view() }
     }
     this.collected.probedModels = picked
     this.modelsFilter = ''
@@ -1297,19 +1327,19 @@ export class ConnectFlow {
   /** Enter：校验两个数字并把本个模型的补参落进 modelOverrides，队列推进。 */
   submitAdvancedForm(): ConnectStepResult {
     if (this.phase !== 'model-advanced') {
-      return { kind: 'error', message: '当前步骤不是补参表单。', view: this.view() }
+      return { kind: 'error', message: this.t('notForm'), view: this.view() }
     }
     const d = this.advancedDraft
     const contextWindow = d.contextWindow.trim().length === 0 ? DEFAULT_CONTEXT_WINDOW : Number.parseInt(d.contextWindow, 10)
     if (!Number.isFinite(contextWindow) || contextWindow <= 0) {
-      return { kind: 'error', message: '上下文窗口请填写正整数（token 数），或清空用默认值。', view: this.view() }
+      return { kind: 'error', message: this.t('badWindow'), view: this.view() }
     }
     const maxTokens = d.maxTokens.trim().length === 0 ? DEFAULT_ADVANCED_MAX_OUTPUT : Number.parseInt(d.maxTokens, 10)
     if (!Number.isFinite(maxTokens) || maxTokens <= 0) {
-      return { kind: 'error', message: '最大输出请填写正整数（token 数），或清空用默认值。', view: this.view() }
+      return { kind: 'error', message: this.t('badLimit'), view: this.view() }
     }
     if (maxTokens > contextWindow) {
-      return { kind: 'error', message: `最大输出不能超过上下文窗口（${contextWindow}）。`, view: this.view() }
+      return { kind: 'error', message: this.lang === 'en' ? `Output cannot exceed the context window (${contextWindow}).` : `最大输出不能超过上下文窗口（${contextWindow}）。`, view: this.view() }
     }
     const override: ModelOverride = { contextWindow, maxTokens, template: d.template }
     const overrides = this.collected.modelOverrides ?? {}
@@ -1327,7 +1357,7 @@ export class ConnectFlow {
   /** Esc：返回模型选择重挑——已补的元数据作废，避免与新的勾选集对不上。 */
   backFromAdvanced(): ConnectStepResult {
     if (this.phase !== 'model-advanced') {
-      return { kind: 'error', message: '当前步骤不是补参表单。', view: this.view() }
+      return { kind: 'error', message: this.t('notForm'), view: this.view() }
     }
     this.collected.modelOverrides = undefined
     this.unknownQueue = []
@@ -1340,12 +1370,12 @@ export class ConnectFlow {
    *  when everything targeted is already checked, uncheck it instead. */
   toggleAllModels(): ConnectStepResult {
     if (!this.onModelsMultiChoice()) {
-      return { kind: 'error', message: '当前步骤无模型可全选。', view: this.view() }
+      return { kind: 'error', message: this.t('noChoices'), view: this.view() }
     }
     const probed = this.collected.probedModels ?? []
     const targets = this.filteredModelIndexes(probed)
     if (targets.length === 0) {
-      return { kind: 'error', message: `没有匹配「${this.modelsFilter}」的模型。`, view: this.view() }
+      return { kind: 'error', message: this.lang === 'en' ? `No models match “${this.modelsFilter}”.` : `没有匹配「${this.modelsFilter}」的模型。`, view: this.view() }
     }
     const check = !targets.every(i => probed[i]!.checked)
     for (const i of targets) probed[i]!.checked = check
@@ -1377,7 +1407,7 @@ export class ConnectFlow {
       return { kind: 'next', view: this.view() }
     }
     if (this.phase !== 'diy-probing') {
-      return { kind: 'error', message: '当前不在探测步骤。', view: this.view() }
+      return { kind: 'error', message: this.t('notProbing'), view: this.view() }
     }
     this.collected.probeReport = report
     this.collected.reasoningSplitHint = report.hints.reasoningSplit === true
@@ -1396,7 +1426,7 @@ export class ConnectFlow {
       this.phase = 'probe-report'
       return { kind: 'next', view: this.view() }
     }
-    this.collected.probeError = report.errors.join('；') || '端点探测失败'
+    this.collected.probeError = report.errors.join('；') || this.t('requestFailed')
     this.phase = 'diy-probe-failed'
     return { kind: 'next', view: this.view() }
   }
@@ -1421,7 +1451,7 @@ export class ConnectFlow {
       return { kind: 'next', view: this.view() }
     }
     if (this.phase !== 'diy-probing') {
-      return { kind: 'error', message: '当前不在探测步骤。', view: this.view() }
+      return { kind: 'error', message: this.t('notProbing'), view: this.view() }
     }
     this.collected.probeError = message
     this.phase = 'diy-probe-failed'
@@ -1444,11 +1474,11 @@ export class ConnectFlow {
         this.wasDiscardedFlag = true
         return { kind: 'next', view: this.view() }
       }
-      return { kind: 'error', message: `未知选项：${id}`, view: this.view() }
+      return { kind: 'error', message: this.lang === 'en' ? `Unknown option ${id}` : `未知选项：${id}`, view: this.view() }
     }
     if (this.phase === 'diy-protocol') {
       if (id !== 'openai' && id !== 'anthropic' && id !== 'openai-responses' && id !== 'gemini') {
-        return { kind: 'error', message: `未知选项：${id}`, view: this.view() }
+        return { kind: 'error', message: this.lang === 'en' ? `Unknown option ${id}` : `未知选项：${id}`, view: this.view() }
       }
       this.collected.protocol = id
       this.phase = 'diy-url'
@@ -1473,7 +1503,7 @@ export class ConnectFlow {
               ...(this.collected.supportsVision ? { supportsVision: true } : {}),
             },
           },
-          summary: `已为 ${providerName} 添加模型 ${modelId}`,
+          summary: this.lang === 'en' ? `Added ${modelId} to ${providerName}` : `已为 ${providerName} 添加模型 ${modelId}`,
         }
       }
       this.phase = 'diy-apikey'
@@ -1481,7 +1511,7 @@ export class ConnectFlow {
     }
     if (this.phase === 'diy-thinking') {
       if (id !== 'none' && id !== 'split') {
-        return { kind: 'error', message: `未知选项：${id}`, view: this.view() }
+        return { kind: 'error', message: this.lang === 'en' ? `Unknown option ${id}` : `未知选项：${id}`, view: this.view() }
       }
       this.collected.thinkingSplit = id === 'split'
       // 免密钥 preset（本地 Ollama）：presetKey 即服务商名，跳过命名步直接进确认。
@@ -1496,7 +1526,7 @@ export class ConnectFlow {
       const preset = PROVIDER_PRESETS[this.collected.presetKey!]
       const mode = preset.billingModes?.find(m => m.id === id)
       if (!mode) {
-        return { kind: 'error', message: `未知计费模式：${id}`, view: this.view() }
+        return { kind: 'error', message: this.lang === 'en' ? `Unknown billing plan ${id}` : `未知计费模式：${id}`, view: this.view() }
       }
       this.collected.billingMode = mode.id
       this.phase = 'preset-apikey'
@@ -1511,7 +1541,7 @@ export class ConnectFlow {
         this.phase = 'preset-models'
         return { kind: 'next', view: this.view() }
       }
-      return { kind: 'error', message: `未知选项：${id}`, view: this.view() }
+      return { kind: 'error', message: this.lang === 'en' ? `Unknown option ${id}` : `未知选项：${id}`, view: this.view() }
     }
     if (this.phase === 'probe-report') {
       const keylessPreset = !!this.collected.presetKey && PROVIDER_PRESETS[this.collected.presetKey].keyless
@@ -1540,7 +1570,7 @@ export class ConnectFlow {
       }
       if (id === 'edit-url') {
         if (!this.collected.presetKey) {
-          return { kind: 'error', message: `未知选项：${id}`, view: this.view() }
+          return { kind: 'error', message: this.lang === 'en' ? `Unknown option ${id}` : `未知选项：${id}`, view: this.view() }
         }
         this.phase = 'preset-endpoint'
         this.restoredInputValue = this.collected.baseUrl ?? this.presetBaseUrl()
@@ -1552,17 +1582,17 @@ export class ConnectFlow {
       }
       if (id === 'reprobe-pick') {
         if ((this.collected.probeReport?.models.length ?? 0) === 0) {
-          return { kind: 'error', message: '没有可选型号——模型列表未拉取成功。', view: this.view() }
+          return { kind: 'error', message: this.t('noModelsFound'), view: this.view() }
         }
         this.phase = 'reprobe-pick'
         return { kind: 'next', view: this.view() }
       }
-      return { kind: 'error', message: `未知选项：${id}`, view: this.view() }
+      return { kind: 'error', message: this.lang === 'en' ? `Unknown option ${id}` : `未知选项：${id}`, view: this.view() }
     }
     if (this.phase === 'reprobe-pick') {
       const models = this.collected.probeReport?.models ?? []
       if (!models.includes(id)) {
-        return { kind: 'error', message: `未知型号：${id}`, view: this.view() }
+        return { kind: 'error', message: this.lang === 'en' ? `Unknown model ${id}` : `未知型号：${id}`, view: this.view() }
       }
       const presetKey = this.collected.presetKey
       if (presetKey) {
@@ -1609,7 +1639,7 @@ export class ConnectFlow {
         }
         return { kind: 'next', view: this.view() }
       }
-      return { kind: 'error', message: `未知选项：${id}`, view: this.view() }
+      return { kind: 'error', message: this.lang === 'en' ? `Unknown option ${id}` : `未知选项：${id}`, view: this.view() }
     }
     if (this.phase === 'confirm') {
       if (id === 'save') return this.finalizeCommit()
@@ -1637,7 +1667,7 @@ export class ConnectFlow {
         }
         return { kind: 'next', view: this.view() }
       }
-      return { kind: 'error', message: `未知选项：${id}`, view: this.view() }
+      return { kind: 'error', message: this.lang === 'en' ? `Unknown option ${id}` : `未知选项：${id}`, view: this.view() }
     }
     if (this.phase === 'advanced-settings') {
       if (id === 'done') {
@@ -1653,7 +1683,7 @@ export class ConnectFlow {
         proxy: 'advanced-proxy',
       }
       const next = target[id]
-      if (!next) return { kind: 'error', message: `未知选项：${id}`, view: this.view() }
+      if (!next) return { kind: 'error', message: this.lang === 'en' ? `Unknown option ${id}` : `未知选项：${id}`, view: this.view() }
       const adv = this.collected.advanced
       const current = adv?.[id as keyof ProviderAdvancedConfig]
       this.restoredInputValue = current !== undefined ? String(current) : ''
@@ -1677,19 +1707,19 @@ export class ConnectFlow {
         this.restoredInputValue = this.collected.baseUrl ?? ''
         return { kind: 'next', view: this.view() }
       }
-      return { kind: 'error', message: `未知选项：${id}`, view: this.view() }
+      return { kind: 'error', message: this.lang === 'en' ? `Unknown option ${id}` : `未知选项：${id}`, view: this.view() }
     }
     if (this.phase === 'pick-existing') {
       const ref = this.existing.find(p => p.name === id)
       if (!ref) {
-        return { kind: 'error', message: `未知服务商：${id}`, view: this.view() }
+        return { kind: 'error', message: this.lang === 'en' ? `Unknown provider ${id}` : `未知服务商：${id}`, view: this.view() }
       }
       this.collected.existingProvider = ref.name
       this.phase = 'diy-model'
       return { kind: 'next', view: this.view() }
     }
     if (this.phase !== 'provider') {
-      return { kind: 'error', message: '当前步骤需要输入文本，而非选择。', view: this.view() }
+      return { kind: 'error', message: this.t('expectInput'), view: this.view() }
     }
     if (id === CUSTOM_CHOICE) {
       this.phase = 'diy-protocol'
@@ -1707,7 +1737,7 @@ export class ConnectFlow {
     const key = id as ProviderPresetKey
     const preset = PROVIDER_PRESETS[key]
     if (!preset) {
-      return { kind: 'error', message: `未知服务商：${id}`, view: this.view() }
+      return { kind: 'error', message: this.lang === 'en' ? `Unknown provider ${id}` : `未知服务商：${id}`, view: this.view() }
     }
     // OAuth providers (codex) need no API key — commit the preset directly and
     // point the user at the login step (/login 现已真实注册——此前是幽灵指引）。
@@ -1715,7 +1745,9 @@ export class ConnectFlow {
       return {
         kind: 'commit',
         commit: { mode: 'preset', setup: { providerName: key, preset: key, makeDefault: true }, needsLogin: true },
-        summary: `已选择 ${preset.label} · ${preset.defaultModelId}（OAuth）。`,
+          summary: this.lang === 'en'
+            ? `Selected ${presetText(preset.label, this.lang)} · ${preset.defaultModelId} (OAuth)`
+            : `已选择 ${preset.label} · ${preset.defaultModelId}（OAuth）。`,
       }
     }
     // 免密钥端点（本地 Ollama）——跳过 key 步，先确认/修改服务地址再探测。
@@ -1752,10 +1784,10 @@ export class ConnectFlow {
       case 'advanced-settings':
       case 'diy-models':
       case 'model-advanced':
-        return { kind: 'error', message: '当前步骤需要选择，而非输入。', view: this.view() }
+        return { kind: 'error', message: this.t('expectChoice'), view: this.view() }
       case 'diy-probing':
       case 'preset-probing':
-        return { kind: 'error', message: '正在探测端点，请稍候…', view: this.view() }
+        return { kind: 'error', message: this.t('wait'), view: this.view() }
 
       case 'advanced-request-timeout': {
         if (value.length === 0) {
@@ -1763,7 +1795,7 @@ export class ConnectFlow {
         } else {
           const parsed = Number.parseInt(value, 10)
           if (!Number.isFinite(parsed) || parsed <= 0) {
-            return { kind: 'error', message: '请填写正整数毫秒数，或回车清空恢复内置硬顶。', view: this.view() }
+            return { kind: 'error', message: this.t('invalidTimeout'), view: this.view() }
           }
           this.applyAdvancedKnob('requestTimeoutMs', parsed)
         }
@@ -1777,7 +1809,7 @@ export class ConnectFlow {
         } else {
           const parsed = Number.parseInt(value, 10)
           if (!Number.isFinite(parsed) || parsed <= 0) {
-            return { kind: 'error', message: '请填写正整数字节数（如 4194304 = 4MB），或回车清空恢复不限制。', view: this.view() }
+            return { kind: 'error', message: this.t('invalidSize'), view: this.view() }
           }
           this.applyAdvancedKnob('maxBodyBytes', parsed)
         }
@@ -1791,7 +1823,7 @@ export class ConnectFlow {
         } else {
           const parsed = Number.parseInt(value, 10)
           if (!Number.isFinite(parsed) || parsed < 0 || parsed > 20) {
-            return { kind: 'error', message: '请填写 0–20 的整数（0 = 禁用重试），或回车清空恢复内置默认。', view: this.view() }
+            return { kind: 'error', message: this.t('invalidRetry'), view: this.view() }
           }
           this.applyAdvancedKnob('maxRetries', parsed)
         }
@@ -1805,7 +1837,7 @@ export class ConnectFlow {
         } else {
           const parsed = Number.parseFloat(value)
           if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2) {
-            return { kind: 'error', message: '请填写 0–2 之间的数字，或回车清空用服务端默认。', view: this.view() }
+            return { kind: 'error', message: this.t('invalidTemp'), view: this.view() }
           }
           this.applyAdvancedKnob('temperature', parsed)
         }
@@ -1818,7 +1850,7 @@ export class ConnectFlow {
           this.applyAdvancedKnob('proxy', undefined)
         } else {
           if (!isLikelyUrl(value)) {
-            return { kind: 'error', message: '请填写合法的 http(s) 代理地址，或回车清空取消。', view: this.view() }
+            return { kind: 'error', message: this.t('invalidProxy'), view: this.view() }
           }
           this.applyAdvancedKnob('proxy', value)
         }
@@ -1828,7 +1860,7 @@ export class ConnectFlow {
 
       case 'preset-apikey': {
         if (value.length === 0) {
-          return { kind: 'error', message: 'API 密钥不能为空。', view: this.view() }
+          return { kind: 'error', message: this.t('missingKey'), view: this.view() }
         }
         this.collected.apiKey = value
         this.collected.authConfirmed = true
@@ -1841,10 +1873,10 @@ export class ConnectFlow {
         const preset = PROVIDER_PRESETS[key]
         const url = value.length > 0 ? value : this.presetBaseUrl()
         if (!isLikelyUrl(url)) {
-          return { kind: 'error', message: '请填写合法的 http(s) 地址。', view: this.view() }
+          return { kind: 'error', message: this.t('invalidURL'), view: this.view() }
         }
         if (url.includes('{') || url.includes('}')) {
-          return { kind: 'error', message: '地址仍含 {WorkspaceId} 占位符——请替换为你的真实业务空间 ID（百炼控制台 → 左侧「业务空间」→ 进入空间查看）。', view: this.view() }
+          return { kind: 'error', message: this.t('missingWorkspace'), view: this.view() }
         }
         const normalized = normalizeBaseUrl(url)
         this.collected.urlNormalized = normalized !== url
@@ -1863,7 +1895,7 @@ export class ConnectFlow {
 
       case 'diy-url': {
         if (!isLikelyUrl(value)) {
-          return { kind: 'error', message: '请填写合法的 http(s) 地址。', view: this.view() }
+          return { kind: 'error', message: this.t('invalidURL'), view: this.view() }
         }
         const normalized = normalizeBaseUrl(value)
         this.collected.urlNormalized = normalized !== value
@@ -1899,7 +1931,7 @@ export class ConnectFlow {
 
       case 'diy-model': {
         if (value.length === 0) {
-          return { kind: 'error', message: '模型型号不能为空。', view: this.view() }
+          return { kind: 'error', message: this.t('missingModel'), view: this.view() }
         }
         this.collected.modelId = value
         if (this.collected.existingProvider) {
@@ -1917,7 +1949,7 @@ export class ConnectFlow {
         if (value.length > 0) {
           const parsed = Number.parseInt(value, 10)
           if (!Number.isInteger(parsed) || parsed <= 0) {
-            return { kind: 'error', message: '上下文长度需为正整数（或直接回车用默认）。', view: this.view() }
+            return { kind: 'error', message: this.t('invalidContext'), view: this.view() }
           }
           contextWindow = parsed
         }
@@ -1929,10 +1961,13 @@ export class ConnectFlow {
       case 'diy-name': {
         const name = (value.length > 0 ? value : suggestProviderName(this.collected.baseUrl ?? '')).toLowerCase()
         if (!/^[a-z0-9][a-z0-9._-]*$/.test(name)) {
-          return { kind: 'error', message: '名字只能包含小写字母、数字、.、_、-（且以字母/数字开头）。', view: this.view() }
+          return { kind: 'error', message: this.t('invalidName'), view: this.view() }
         }
         if (isProviderPresetKey(name)) {
-          return { kind: 'error', message: `「${name}」是内置服务商名——请换一个名字（配置内置服务商请在第一步直接选它）。`, view: this.view() }
+          const message = this.lang === 'en'
+            ? `${name} is a built-in provider. Choose another name or use the corresponding preset.`
+            : `「${name}」是内置服务商名——请换一个名字（配置内置服务商请在第一步直接选它）。`
+          return { kind: 'error', message, view: this.view() }
         }
         this.collected.providerName = name
         this.gotoConfirm()
@@ -1968,7 +2003,7 @@ export class ConnectFlow {
           ...(this.collected.advanced ? { advanced: this.collected.advanced } : {}),
         },
       },
-      summary: models ? `已连接 ${preset.label} · ${models.length} 个模型` : `已连接 ${preset.label} · ${preset.defaultModelId}`,
+      summary: this.connectionSummary(presetText(preset.label, this.lang), models?.length ?? preset.defaultModelId),
     }
   }
 
@@ -1992,25 +2027,44 @@ export class ConnectFlow {
     const c = this.collected
     const isCustom = !c.presetKey
     const isExisting = isCustom && !!c.providerName && this.existing.some(p => p.name === c.providerName)
-    const who = c.providerName ?? (c.presetKey ? PROVIDER_PRESETS[c.presetKey].label : '自定义服务商')
-    const parts: string[] = [isExisting ? `更新已有服务商 ${who}` : who]
+    const who = c.providerName ?? (c.presetKey ? presetText(PROVIDER_PRESETS[c.presetKey].label, this.lang) : this.t('customName'))
+    const en = this.lang === 'en'
+    const parts = [isExisting ? (en ? `Update ${who}` : `更新已有服务商 ${who}`) : who]
     const modelCount = c.probedModels?.length ?? (c.modelId ? 1 : undefined)
-    if (modelCount !== undefined) parts.push(`${modelCount} 个模型`)
+    if (modelCount !== undefined) parts.push(this.modelCountLabel(modelCount))
     const probe = c.probeReport
-    if (probe) {
-      parts.push(probe.completionOk
-        ? `凭证校验通过（补全 ${probe.latencyMs ?? '?'}ms${probe.modelsOk ? `，拉取到 ${probe.models.length} 个模型` : ''}）`
-        : `探测未完全通过：${probe.errors[0] ?? '未知错误'}`)
-    } else if (c.probeError) {
-      parts.push('探测未通过，已选择跳过')
+    if (probe?.completionOk) {
+      const latency = probe.latencyMs ?? '?'
+      parts.push(en
+        ? `Verified in ${latency} ms${probe.modelsOk ? ` (${this.modelCountLabel(probe.models.length)})` : ''}`
+        : `凭证校验通过（补全 ${latency}ms${probe.modelsOk ? `，拉取到 ${probe.models.length} 个模型` : ''}）`)
+    } else if (probe) {
+      const error = probe.errors[0] ?? this.t('unknown')
+      parts.push(en ? `Incomplete check · ${error}` : `探测未完全通过：${error}`)
     } else {
-      parts.push('未进行端点探测')
+      parts.push(this.t(c.probeError ? 'skipped' : 'unchecked'))
     }
-    if (c.apiKey) parts.push('密钥存入 ~/.rivet/secrets.json')
-    if (isExisting) parts.push('同步默认 Key')
-    if (c.advanced && Object.keys(c.advanced).length > 0) parts.push(`已调 ${Object.keys(c.advanced).length} 项高级设置`)
-    parts.push(c.makeDefault === false ? `保留现有默认服务商（${this.currentDefault}）` : '设为默认服务商')
-    return parts.join('；')
+    if (c.apiKey) parts.push(this.t('storage'))
+    if (isExisting) parts.push(this.t('syncKey'))
+    const count = Object.keys(c.advanced ?? {}).length
+    if (count) parts.push(en ? `Advanced settings · ${count}` : `已调 ${count} 项高级设置`)
+    if (c.makeDefault === false) {
+      parts.push(en ? `Keep ${this.currentDefault} as the default` : `保留现有默认服务商（${this.currentDefault}）`)
+    } else parts.push(this.t('setDefault'))
+    return parts.join(en ? ' · ' : '；')
+  }
+
+  private modelCountLabel(n: number): string {
+    if (this.lang === 'zh') return `${n} 个模型`
+    return n === 1 ? '1 model' : `${n} models`
+  }
+
+  private connectionSummary(name: string, models: number | string, updating = false): string {
+    const summary = typeof models === 'number' ? this.modelCountLabel(models) : models
+    if (updating) return this.lang === 'en'
+      ? `Updated ${name} and its default key · ${summary}`
+      : `已更新 ${name} · 同步默认 Key · ${summary}`
+    return this.lang === 'en' ? `Connected to ${name} · ${summary}` : `已连接 ${name} · ${summary}`
   }
 
   /** Materialize the custom-provider commit from everything collected. */
@@ -2040,9 +2094,7 @@ export class ConnectFlow {
         ...(isExisting ? { updateExisting: true } : {}),
         ...(this.collected.advanced ? { advanced: this.collected.advanced } : {}),
       },
-      summary: isExisting
-        ? `已更新 ${providerName} · 同步默认 Key · ${models.length} 个模型`
-        : `已连接 ${providerName} · ${models.length} 个模型`,
+      summary: this.connectionSummary(providerName, models.length, isExisting),
     }
   }
 
@@ -2074,7 +2126,7 @@ export class ConnectFlow {
           ...(this.collected.advanced ? { advanced: this.collected.advanced } : {}),
         },
       },
-      summary: `已连接 ${preset.label} · ${models.length > 0 ? `${models.length} 个模型` : preset.defaultModelId}`,
+      summary: this.connectionSummary(presetText(preset.label, this.lang), models.length || preset.defaultModelId),
     }
   }
 

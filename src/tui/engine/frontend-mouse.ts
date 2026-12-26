@@ -5,7 +5,6 @@ import type { InputLine } from './input-line.js'
 import type { OverlayEngine, OverlayMenuHit } from './overlay-engine.js'
 import type { OverlayController } from './overlay-controller.js'
 import { getEditorCommand } from '../external-editor.js'
-import { boxInnerWidth } from '../box-chars.js'
 
 export function frontendOpenCommand(target: string, platform = process.platform, env: NodeJS.ProcessEnv = process.env): [string, string[]] {
   if (!/^https?:\/\//i.test(target)) {
@@ -49,8 +48,6 @@ export async function openFrontendTarget(target: string): Promise<void> {
   throw missing
 }
 
-/** 与 app 输入框渲染的 MAX_INPUT_DISPLAY_LINES 同值：命中换算必须用同一视窗。 */
-const COMPOSER_MAX_LINES = 12
 /** 连击判定窗口：同一格内此间隔内的按下计为双击 / 三击。 */
 const MULTI_CLICK_MS = 500
 
@@ -60,7 +57,7 @@ export class FrontendMouse {
   private lastClick?: { x: number; y: number; at: number; count: number }
   private copyPress?: { x: number; y: number; moved: boolean }
   handle(event: MousePress, host: {
-    session: FrontendSession; line: InputLine; overlay: OverlayEngine; controller: OverlayController; columns: number
+    session: FrontendSession; line: InputLine; overlay: OverlayEngine; controller: OverlayController
     render: () => void; key: (name: string) => void; copy: () => void; copyOnSelect: boolean; message: (text: string) => void
     copyComposer: () => void
   }, now = Date.now()): void {
@@ -73,9 +70,12 @@ export class FrontendMouse {
       if (event.type === 'press') this.pressed = (event.button & 3) === 0 && field && hit ? { overlay: id, hit, field, x: event.x, y: event.y } : undefined
       if (event.type === 'move') this.pressed = undefined
       if (event.type === 'release') {
-        if ((event.button & 3) === 0 && this.pressed?.overlay === id && this.pressed.x === event.x && this.pressed.y === event.y && hit?.index === this.pressed.hit.index && hit?.workerId === this.pressed.hit.workerId) {
+        if ((event.button & 3) === 0 && this.pressed?.overlay === id && this.pressed.x === event.x && this.pressed.y === event.y && hit?.index === this.pressed.hit.index && hit?.workerId === this.pressed.hit.workerId && hit?.owner === this.pressed.hit.owner) {
           Object.assign(host.controller.nav(), { [this.pressed.field]: hit.index })
-          if (id === 'tasks') host.controller.nav().tasksSelectedId = hit.workerId
+          if (id === 'tasks') {
+            host.controller.nav().tasksSelectedId = hit.workerId
+            host.controller.nav().tasksSelectedOwner = hit.owner
+          }
           host.overlay.rerender()
         }
         this.pressed = undefined
@@ -98,14 +98,13 @@ export class FrontendMouse {
     if (target) { void openFrontendTarget(target).catch(error => host.message(`打开失败：${error.message}`)); return }
     // 输入框内：单击落光标，拖动选区，双击选词，三击选整行；松开时按「选中即复制」复制。
     // 选区留在输入框里，随后 Backspace/Delete 删除、直接输入替换（对齐 codex 输入框）。
-    const width = Math.max(1, boxInnerWidth(host.columns))
     const hit = !id ? host.session.composerHit(event.x, event.y) : null
     if (hit && event.type === 'press' && (event.button & 3) === 0 && !event.ctrl) {
       host.session.closeHistory()
       const last = this.lastClick
       const count = last && last.x === event.x && last.y === event.y && now - last.at < MULTI_CLICK_MS ? last.count % 3 + 1 : 1
       this.lastClick = { x: event.x, y: event.y, at: now, count }
-      host.line.selectVisible(hit.line, hit.column, width, COMPOSER_MAX_LINES, count === 3 ? 'line' : count === 2 ? 'word' : 'start')
+      host.line.selectRendered(hit.line, hit.column, count === 3 ? 'line' : count === 2 ? 'word' : 'start')
       this.composerDrag = { x: event.x, y: event.y, moved: false }
       host.render()
       return
@@ -114,7 +113,7 @@ export class FrontendMouse {
       // 原地松开不扩展：否则双击/三击得到的词/行选区会被收缩回落点。
       this.composerDrag.moved ||= event.x !== this.composerDrag.x || event.y !== this.composerDrag.y
       const near = this.composerDrag.moved ? host.session.composerHitNearest(event.x, event.y) : null
-      if (near) host.line.selectVisible(near.line, near.column, width, COMPOSER_MAX_LINES, 'extend')
+      if (near) host.line.selectRendered(near.line, near.column, 'extend')
       if (event.type === 'release') {
         if (this.composerDrag.moved) this.lastClick = undefined
         this.composerDrag = undefined

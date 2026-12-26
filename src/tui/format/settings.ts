@@ -9,7 +9,12 @@ import { panelHeader, panelSearch } from './panel-layout.js'
 import { wrapReadingText } from './reading-layout.js'
 import stringWidth from 'string-width'
 import { color } from '../engine/ansi.js'
-import { truncateToDisplayWidth } from '../width.js'
+import { ambiguousWideEnabled, truncateToDisplayWidth } from '../width.js'
+import { useAsciiBorders } from '../term-caps.js'
+import { DEFAULT_FRONTEND_PREFERENCES } from '../frontend-preferences.js'
+import { isWelcomeStyle } from '../welcome-styles.js'
+import { welcomeArtwork } from './welcome-art.js'
+import { formatWelcome, type FormatWelcomeInput } from './welcome.js'
 import type { RivetTheme } from '../theme.js'
 import type { SettingsView } from '../settings-flow.js'
 import {
@@ -43,7 +48,9 @@ function windowStart(index: number, count: number, rows: number): number {
   return Math.max(0, Math.min(count - rows, index - half))
 }
 
-export function renderSettings(view: SettingsView, width: number, height: number, theme: RivetTheme): string[] {
+type WelcomeContext = Pick<FormatWelcomeInput, 'modelName' | 'cwd' | 'approvalMode' | 'environment' | 'recentSessions'>
+
+export function renderSettings(view: SettingsView, width: number, height: number, theme: RivetTheme, context?: WelcomeContext): string[] {
   if (width <= 0 || height <= 0) return []
   const dirty = view.dirtyBlocks.length
   const title = dirty ? `设置 · ${dirty} 项未保存` : '设置'
@@ -51,20 +58,51 @@ export function renderSettings(view: SettingsView, width: number, height: number
   const contentWidth = Math.max(0, width - frameInset(width) * 2)
   if (height < footer.length + 4) return [frameLine(title, width, theme), ...footer].slice(0, height)
   const lines = panelHeader(title, view.categories.map(category => category.label + (category.dirty ? '*' : '')), view.categoryIndex, width, theme)
-  if (height >= 18) lines.push(frameLine('', width, theme), ...panelSearch(view.query ?? '', view.mode === 'search', '/ 搜索全部设置', width, theme), frameLine('', width, theme))
+  const preview = context && view.picker && view.fields[view.fieldIndex]?.id === 'frontend.welcome'
+    && width >= 40 && height >= 18 && !useAsciiBorders() && !ambiguousWideEnabled()
+  if (preview) lines.push(frameLine('', width, theme))
+  else if (height >= 18) lines.push(frameLine('', width, theme), ...panelSearch(view.query ?? '', view.mode === 'search', '/ 搜索全部设置', width, theme), frameLine('', width, theme))
   else if (view.mode === 'search' || view.query) lines.push(frameLine(`搜索：${view.query ?? ''}▏`, width, theme))
   const budget = Math.max(1, height - lines.length - footer.length - (height >= 18 ? 3 : 2))
   let body: string[]
   if (view.mode === 'browse' && view.focus === 'categories' && width < 64 && !view.query) {
     const start = windowStart(view.categoryIndex, view.categories.length, budget)
     body = view.categories.slice(start, start + budget).map((category, i) => color(`${start + i === view.categoryIndex ? CURSOR : ' '} ${category.label}${category.dirty ? ' *' : ''}`, start + i === view.categoryIndex ? theme.primary : theme.secondary))
-  } else body = buildRightRows(view, contentWidth, theme, budget)
+  } else if (preview) body = welcomePicker(view, contentWidth, budget, theme, context)
+  else body = buildRightRows(view, contentWidth, theme, budget)
   while (body.length && !body.at(-1)?.trim()) body.pop()
   lines.push(...body.map(row => frameLine(row, width, theme)))
   if (lines.length + footer.length + 2 <= height) lines.push(frameLine('', width, theme))
   const status = wrapReadingText(statusLine(view, Number.MAX_SAFE_INTEGER, theme), contentWidth)
   lines.push(...status.slice(0, Math.max(1, Math.min(2, height - lines.length - footer.length))).map(row => frameLine(row, width, theme)), ...footer)
   return lines.slice(0, height)
+}
+
+/** Render the highlighted design without changing the draft or the running session. */
+function welcomePicker(view: SettingsView, width: number, rows: number, theme: RivetTheme, context: WelcomeContext): string[] {
+  const picker = view.picker
+  const welcome = picker?.options[picker.index]?.id
+  if (!picker || !isWelcomeStyle(welcome)) return buildRightRows(view, width, theme, rows)
+  const side = width >= 92 ? 24 : 0
+  const previewRows = welcome === 'full' ? Math.max(3, side ? rows - 1 : rows - 3) : rows + 3
+  const sample = formatWelcome({
+    ...context, columns: width - side, availableRows: previewRows,
+    sessionId: '', priorMsgCount: 0, logoStyle: welcome,
+    environment: context.environment ?? { instructions: { state: 'loaded', fileName: 'AGENTS.md' } },
+    preferences: { ...DEFAULT_FRONTEND_PREFERENCES, homeLanguage: picker.homeLanguage, welcome },
+  }, theme)
+  const choices = { ...view, picker: { ...picker, label: picker.label + ' · 预览' } }
+  if (!side) {
+    // In a short picker retain the selected graphic instead of previewing
+    // a different design when there isn't space for its metadata.
+    const body = sample.length <= rows - 3 ? sample : welcomeArtwork(welcome, theme, width)
+    if (!body.length || body.length > rows - 2) return buildRightRows(view, width, theme, rows)
+    const gap = body.length < rows - 2 ? [''] : []
+    const listRows = Math.min(picker.options.length + 1, rows - body.length - gap.length)
+    return [...buildRightRows(choices, width, theme, listRows), ...gap, ...body]
+  }
+  const list = buildRightRows(choices, side, theme, rows)
+  return list.map((line, i) => line + (sample[i - 1] ?? ''))
 }
 
 /** 右栏内容：字段列表 / 枚举选择列表 / 文本编辑缓冲 / 退出确认。 */

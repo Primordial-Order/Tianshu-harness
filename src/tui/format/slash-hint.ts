@@ -10,6 +10,7 @@
  *   … 3 more · tab to complete
  */
 
+import { ambiguousWideEnabled, displayWidth, truncateToDisplayWidth } from '../width.js'
 import { color } from '../engine/ansi.js'
 import type { RivetTheme } from '../theme.js'
 
@@ -73,19 +74,29 @@ export function filterSlashCommands(
     )
   }
   if (!query) {
-    // 空 query（输入恰好 `/`）：只展示核心层。全量 65+ 条按定义序浏览对普通
-    // 用户是噪音墙，常用命令被淹没；核心层（~20 条高频）+ footer 引导后，
-    // 多打一个字符即过滤全量，Ctrl+P 面板永远全量——分层只影响发现性，
-    // 不删任何命令。清单无 core 标注（如纯 skills 形态）时回退全量。
-    // 键导航 / Tab 补全 / 渲染三处共用本函数，分层在此单点生效即整体一致。
-    const core = commands.filter(c => c.tier === 'core')
-    return mruFirst(core.length > 0 ? core : [...commands])
+    // Enter, Tab and the menu must all see the same safe default order.
+    const seen = new Set<string>()
+    const visible = commands.filter(c => {
+      const name = c.name.toLowerCase().replace(/^\//, '')
+      if (name === 'yes' || name === 'yolo' || seen.has(name)) return false
+      seen.add(name)
+      return true
+    })
+    const core = visible.filter(c => c.tier === 'core')
+    if (!core.length) return mruFirst(visible)
+    const navigation = ['/pager', '/tasks', '/resume', '/help']
+    const rank = (entry: SlashHintEntry) => {
+      const index = navigation.indexOf(entry.name)
+      return index < 0 ? navigation.length : index
+    }
+    return mruFirst(core).sort((a, b) => rank(a) - rank(b))
   }
   const lower = query.toLowerCase()
   const scored: ScoredEntry[] = []
   for (const c of commands) {
     // Strip leading "/" for matching — query is already slash-stripped
     const name = c.name.toLowerCase().replace(/^\//, '')
+    if ((name === 'yolo' || name === 'yes') && !name.startsWith(lower)) continue
     const desc = c.description.toLowerCase()
     let score: number | null = null
     if (name.startsWith(lower)) {
@@ -117,6 +128,7 @@ export function filterSlashCommands(
 }
 
 export interface FormatSlashHintInput {
+  columns?: number
   /** 当前输入（以 `/` 开头） */
   input: string
   /** 全部可用命令 */
@@ -131,6 +143,7 @@ export interface FormatSlashHintInput {
 
 /** formatSlashMenu 输入：已过滤已排序的命令列表（由调用方保证顺序）。 */
 export interface FormatSlashMenuInput {
+  columns?: number
   /** 已过滤列表（MRU 排序等由调用方完成） */
   items: readonly SlashHintEntry[]
   /** 当前选中项下标（越界 clamp 到合法范围） */
@@ -198,6 +211,11 @@ export function formatSlashMenu(input: FormatSlashMenuInput, theme: RivetTheme):
     }
   }
 
+  const wide = { ambiguousAsWide: ambiguousWideEnabled() }
+  const width = (s: string) => displayWidth(s, wide)
+  const limit = (input.columns ?? 80) - 1
+  const clip = (value: string, n: number) => width(value) <= n ? value
+    : truncateToDisplayWidth(value, Math.max(0, n - width('…')), wide) + '…'
   const visible = items.slice(scrollOffset, scrollOffset + maxVisible)
   const overflowAbove = scrollOffset
   const overflowBelow = items.length - scrollOffset - visible.length
@@ -210,26 +228,22 @@ export function formatSlashMenu(input: FormatSlashMenuInput, theme: RivetTheme):
     const selected = globalIdx === selectedIdx
     const marker = selected ? color('❯ ', theme.primary) : '  '
     const name = color(cmd.name, selected ? theme.primary : theme.secondary, { bold: selected })
-    const desc = color(` — ${cmd.description}`, theme.muted)
-    lines.push(`${marker}${name}${desc}`)
+    const risk = /^\/?(?:yes|yolo)$/i.test(cmd.name)
+    const description = risk ? '⚠ 跳过审批并持久化 · off 退出' : cmd.description.replace(/\s+/g, ' ')
+    const remaining = limit - width(marker + name + '  ')
+    const desc = remaining < 4 ? '' : color('  ' + clip(description, remaining), risk ? theme.warning : theme.muted)
+    lines.push(marker + (remaining < 0 ? color(clip(cmd.name, Math.max(1, limit - width(marker))), theme.primary) : name) + desc)
   }
 
   // Scroll indicators + navigation hints 全部并入 footer 单行——菜单总行数恒为
   // visibleItems + (footer?1:0)，与预算数学闭合（↑ 独立行曾使滚动时输出超预算 1 行，
   // 整帧超 maxRows → 终端滚动 → 输入框跳动，TUI 钉底审查 F1 变体）。
-  const footerParts: string[] = []
   if (!input.hideFooter) {
-    if (overflowAbove > 0) {
-      footerParts.push(`↑ ${overflowAbove} more above`)
-    }
-    if (overflowBelow > 0) {
-      footerParts.push(`↓ ${overflowBelow} more`)
-    }
-    if (input.footerNote !== undefined && input.footerNote !== '') {
-      footerParts.push(input.footerNote)
-    }
-    footerParts.push('↑↓ navigate', 'tab complete', '↵ run')
-    lines.push(color(`  ${footerParts.join(' · ')}`, theme.dim))
+    const parts = ['↑↓ 选择', 'Tab 补全', 'Enter 运行']
+    if (overflowAbove || overflowBelow) parts.push(`${selectedIdx + 1}/${items.length}`)
+    if (input.footerNote) parts.push(input.footerNote)
+    while (parts.length > 1 && width(parts.join(' · ')) > limit) parts.pop()
+    lines.push(color(clip(parts.join(' · '), limit), theme.dim))
   }
   return lines
 }
@@ -247,9 +261,10 @@ export function formatSlashHint(input: FormatSlashHintInput, theme: RivetTheme):
   // 空 query = 核心层视图：给出「还有更多」的明确出口，否则用户不知道
   // 进阶命令的存在（65+ 条只露 20 条，发现性反而变差）。
   const coreHint = !query && input.commands.length > filtered.length
-    ? `核心 ${filtered.length}/${input.commands.length} · 输入即过滤全部 · ctrl+p 面板`
+    ? `核心 ${filtered.length}/${input.commands.length} · 输入过滤全部`
     : undefined
   return formatSlashMenu({
+    columns: input.columns,
     items: filtered,
     selected: input.selectedIdx ?? 0,
     maxVisible: input.maxVisible,

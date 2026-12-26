@@ -94,6 +94,7 @@ describe('GREP_TOOL', () => {
   it('returns no matches message when nothing found', async () => {
     const result = await GREP_TOOL.execute(makeParams({ pattern: 'ZZZ_NOT_EXIST', path: 'src' }))
     assert.ok(result.content.includes(GREP_EMPTY_RESULT))
+    assert.equal(result.searchOutcome, 'empty')
   })
 
   it('rejects parent directory traversal in search path', async () => {

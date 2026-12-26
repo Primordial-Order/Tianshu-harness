@@ -1,10 +1,11 @@
 /**
- * kimi separator tests — boxCharsFor + getInputChrome cache invalidation.
+ * Panel border themes and the independent open prompt.
  */
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { boxCharsFor } from '../app.js'
+import { assertSingleComposer } from './_capture-frame.js'
 import { makeApp, stripAnsi } from './_harness.js'
 
 test('boxCharsFor("kimi") returns kimi char set with thin corners', () => {
@@ -32,29 +33,15 @@ test('boxCharsFor("kimi") vs boxCharsFor("thick") return different horizontal', 
   assert.notEqual(kimi.h, thick.h)
 })
 
-test('kimi topBorder contains model name after leftStr', async () => {
-  // We verify the rendering contract: when uiSep is kimi,
-  // the top border should include the model name.
-  // Since uiSep is driven by star domain persona, we test
-  // the boxCharsFor path directly (kimi glyph == thin glyph).
-  // The rendering enhancement (model name in top border) is
-  // verified via the renderLiveImpl code path in app.ts:4104-4117.
+test('the compact composer keeps its status and shortcuts below both rules', t => {
   const { app, out } = makeApp({ modelName: 'test-model' })
-  // After start(), a render cycle runs. The default separator is 'thin',
-  // so the kimi model-name enhancement won't fire here.
-  // This test just confirms the app renders without error.
-  const output = out.chunks.join('')
-  assert.ok(output.length > 0, 'app should render output after start')
-  // Default thin separator: top border contains ╭─
-  const stripped = stripAnsi(output)
-  assert.ok(/^─{3,}/m.test(stripped), 'composer uses its thin horizontal writing rule')
+  t.after(() => app.dispose())
+  const frame = stripAnsi(out.chunks.join(''))
+  assertSingleComposer(frame)
+  assert.match(frame, /❯ *\r?\n─+\r?\n  自动.*test-model/)
 })
 
-test('getInputChrome cache invalidates across separators', () => {
-  // Test the function-level contract: different separators
-  // produce different char sets. The actual chrome cache
-  // (getInputChrome) uses separator as part of the memo key,
-  // so switching thin→kimi will invalidate the cache.
+test('thin and kimi retain independent panel styles', () => {
   const thin = boxCharsFor('thin')
   const kimi = boxCharsFor('kimi')
   // Same glyphs → same chrome (kimi is thin-based)

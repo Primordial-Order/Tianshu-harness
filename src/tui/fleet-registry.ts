@@ -163,13 +163,14 @@ export class FleetRegistry {
     // 上——/tasks 的目标行逐次相同、与本轮任务毫无关系，上一轮的结论还会挂到这
     // 一轮的 worker 上。
     const prior = this.records.get(key) ?? this.terminalRecords.get(key)
-    if (prior?.terminal && !terminal && activity.dispatchId) return
+    if (prior?.terminal && !terminal && (activity.dispatchId || activity.attemptId)) return
     if (prior?.terminal && !terminal) {
       this.records.delete(key)
       this.terminalRecords.delete(key)
     }
 
-    const existing = this.records.get(key)
+    // A replay can fill missing counters in the archive, but must not re-enter the live group.
+    const existing = this.records.get(key) ?? (terminal ? this.terminalRecords.get(key) : undefined)
 
     // Maintain activity log ring buffer
     const log = existing?.activityLog ? [...existing.activityLog] : []

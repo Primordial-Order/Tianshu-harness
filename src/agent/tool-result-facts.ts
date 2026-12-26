@@ -23,3 +23,14 @@ export function projectToolFacts(evidence?: ToolDisplayEvidence): Pick<ToolDispl
   }
   return facts
 }
+
+/** Keep a single receipt distinct from the public batch totals and omit untrustworthy counts. */
+export function displayReceipt(check: import('../tools/types.js').VerificationMetadata): import('./loop-types.js').DisplayReceipt {
+  const { status, scope, outcome, executionState, coverageStatus, attribution, kind, stale, exitCode, passed, failed, skipped } = check
+  const reliable = check.countsReliable === true && count(passed) && count(failed)
+    && executionState === 'exited' && coverageStatus === 'complete' && !stale
+  return {
+    status, scope, outcome, executionState, coverageStatus, attribution, kind, stale, exitCode,
+    ...(reliable ? { passed, failed, ...(count(skipped) ? { skipped } : {}) } : {}),
+  }
+}

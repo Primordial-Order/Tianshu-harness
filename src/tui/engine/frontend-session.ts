@@ -1,4 +1,4 @@
-import { PROCESS_TOOL_LIMIT } from '../format/collapsed-process.js'
+import { ProcessWindow } from '../format/collapsed-process.js'
 import type { ExecutionFact } from '../format/execution-facts.js'
 import { isCollapsibleTool } from '../format/collapsed-read-search.js'
 import { isCollapsibleBashCommand } from '../format/collapsed-bash.js'
@@ -14,6 +14,9 @@ import { formatTeamPanel } from '../format/team-panel.js'
 import { formatCouncilPanel } from '../format/council-panel.js'
 import { formatAskUserQuestion } from '../format/ask-user-question.js'
 import { getTheme } from '../theme.js'
+
+// The ordering buffer spans multiple UI segments. A stalled tool cannot hold later results indefinitely.
+const MAX_PENDING_TOOL_RESULTS = 128
 
 interface SelectionPoint { x: number; y: number }
 interface Selection { start: SelectionPoint; end: SelectionPoint; rows: ViewportCell[]; moved: boolean; released: boolean }
@@ -33,12 +36,14 @@ export class FrontendSession {
   existingCount = 0
   viewport!: ConversationViewport
   private readonly engine: FullscreenEngine
-  private readonly ready: Promise<void>
+  readonly ready: Promise<void>
   private generation = 0
   private reading = false
   private mouseEnabled = false
   private textChunks: Array<{ text: string; parts: number }> = []
   private initialRecords: UIRecordInput[] = []
+  private droppedEarlyRecords = false
+  private readonly orderedResults = new Map<string, UIRecordInput | undefined>()
   private loading?: { generation: number; records: UIRecordInput[] }
   private sessionReady: Promise<void> = Promise.resolve()
   private tools = new Map<string, RunningTool>()
@@ -86,11 +91,17 @@ export class FrontendSession {
 
   async setSession(path: string): Promise<boolean> {
     this.flushText()
+    this.breakProcess()
+    if (this.droppedEarlyRecords) {
+      this.initialRecords.unshift({ kind: 'notice', text: '历史未保存 · 仅保留最近 128 条启动记录' })
+      this.droppedEarlyRecords = false
+    }
     const generation = ++this.generation
     const loading = { generation, records: this.initialRecords }
     this.initialRecords = []
     this.loading = loading
     this.tools.clear(); this.completed.clear(); this.textChunks = []
+    this.breakProcess()
     this.clearSelection()
     this.reading = false
     this.clearedCount = 0
@@ -112,23 +123,53 @@ export class FrontendSession {
     await opening
     return generation === this.generation
   }
+  private workspace?: string
+  setWorkspace(cwd: string): void {
+    this.workspace = cwd
+    this.viewport?.setWorkspace(cwd)
+  }
   private useHistory(history: UIHistory): void {
     this.history = history
     this.viewport = new ConversationViewport(history, () => { this.reportDiagnostic(); this.onChange() })
+    if (this.workspace) this.viewport.setWorkspace(this.workspace)
     this.reportDiagnostic()
   }
   private reportDiagnostic(): void {
     const text = this.history?.diagnostic ?? ''
     if (text && text !== this.diagnostic) { this.diagnostic = text; this.onDiagnostic(text) }
   }
-  private segmentLength = 0
-  breakProcess(): void { this.segmentLength = 0 }
+  private readonly processWindow = new ProcessWindow()
+  breakProcess(): void {
+    this.drainToolResults(true)
+    this.processWindow.reset()
+  }
+
+  /** Wait for earlier siblings, never for a missing result across an error or user boundary. */
+  private drainToolResults(barrier = false): void {
+    for (const [id, record] of this.orderedResults) {
+      if (!record && !barrier) break
+      this.orderedResults.delete(id)
+      if (!record) continue
+      if (record.standalone) this.processWindow.reset()
+      else {
+        record.segmentStart = this.processWindow.empty
+        this.processWindow.append(record.text)
+      }
+      this.record(record)
+    }
+  }
   record(input: UIRecordInput): void {
     if (input.kind !== 'tool' && input.kind !== 'thinking') this.breakProcess()
     if (input.kind === 'user') { this.welcomeLines = []; this.welcomeRenderer = undefined }
     if (this.loading) { this.loading.records.push(input); return }
-    if (!this.history) { this.initialRecords.push(input); return }
-    if (!this.generation) this.initialRecords.push(input)
+    if (!this.generation) {
+      if (this.initialRecords.length >= 128) {
+        this.initialRecords.shift()
+        this.droppedEarlyRecords = true
+      }
+      this.initialRecords.push(input)
+    }
+    if (!this.history) return
     this.history.append(input)
     this.reportDiagnostic()
     this.onChange()
@@ -151,17 +192,34 @@ export class FrontendSession {
     this.viewport?.setStreaming(false)
     this.record({ kind: 'assistant', text })
   }
+  resetToolRun(): void {
+    this.tools.clear()
+    this.completed.clear()
+    this.breakProcess()
+  }
+  hasCompleted(id: string): boolean { return this.completed.has(id) }
+  private completeTool(id: string): void {
+    this.tools.delete(id)
+    this.completed.add(id)
+    // Late frames from previous runs are also fenced by the bridge generation.
+    if (this.completed.size > 1024) this.completed.delete(this.completed.values().next().value!)
+  }
+  updateToolInput(id: string, input: Record<string, unknown>): void {
+    const tool = this.tools.get(id)
+    if (tool) tool.input = input
+  }
   toolUse(id: string, name: string, input: Record<string, unknown>): void {
     this.flushText()
     this.completed.delete(id)
+    if (this.orderedResults.size >= MAX_PENDING_TOOL_RESULTS) this.drainToolResults(true)
+    this.orderedResults.set(id, undefined)
     this.tools.set(id, { name, input })
   }
   toolResult(id: string, name: string, result: string, isError = false, rawPath?: string, uiContent?: string, fact?: ExecutionFact): void {
     this.flushText()
     if (this.completed.has(id)) return
     const running = this.tools.get(id)
-    this.tools.delete(id)
-    this.completed.add(id)
+    this.completeTool(id)
     const display = uiContent ?? result, theme = getTheme(), width = this.getSize().cols
     const team = name === 'team_orchestrate' ? decodeTeamPanelModel(display) : null
     const council = name === 'council_convene' ? decodeCouncilPanel(display) : null
@@ -170,25 +228,25 @@ export class FrontendSession {
         : name === 'ask_user_question' && !isError ? formatAskUserQuestion({ content: display, columns: width }, theme).join('\n') : display
     const standalone = !!fact || isError || !(isCollapsibleTool(name)
       || (name === 'bash' && isCollapsibleBashCommand(String(running?.input.command ?? ''))))
-    const segmentStart = !standalone && this.segmentLength % PROCESS_TOOL_LIMIT === 0
-    this.segmentLength = standalone ? 0 : this.segmentLength + 1
-    this.record({
+    this.orderedResults.set(id, {
       kind: 'tool', toolId: id, name: name || running?.name, input: running?.input, rawPath,
       text, isError: isError || fact?.status === 'failed',
       ...(!rawPath && uiContent !== undefined && uiContent !== result ? { summaryOnly: true } : {}),
-      ...(standalone ? { standalone } : { segmentStart }),
-      ...(fact ? { factLabel: fact.label, partial: fact.status === 'partial' } : {}),
+      ...(standalone ? { standalone } : {}),
+      ...(fact ? { factLabel: fact.label, partial: fact.status === 'partial', attention: fact.status === 'attention' } : {}),
     })
+    this.drainToolResults(!!(isError || fact && ['failed', 'partial', 'attention'].includes(fact.status)))
   }
   /**
    * ask_user_question 的卡片等决策面板结算时统一落历史（TuiApp.commitAskCard）：
    * 这里只推进工具记账（tools/completed 与文本 flush），不把卡片以工具结果
    * 形态写进历史——否则同一提问会在活动面板与历史里各出现一次。
    */
-  deferAskResult(id: string): void {
+  finishWithoutRecord(id: string): void {
     this.flushText()
-    this.tools.delete(id)
-    this.completed.add(id)
+    this.completeTool(id)
+    this.orderedResults.delete(id)
+    this.drainToolResults()
   }
 
   boundary(text: string, kind: NonNullable<UIRecordInput['boundary']>): void {
@@ -215,7 +273,9 @@ export class FrontendSession {
     // The existing live region is authoritative for transient text, running tools and decisions.
     const dynamic = liveLines.slice(0, Math.max(0, chromeStart))
     const essential = dynamic.map((line, i) => line.decisionPart ? i : -1).filter(i => i >= 0)
-    const chromeBudget = Math.min(height, 12, Math.max(2, height - identityRows.length - Math.max(dynamic.length ? 2 : 1, essential.length)))
+    // The draft is already capped by the editor. Its rules and status must fit with it.
+    const editorRows = chrome.filter(line => line.region === 'composer' || line.region === 'mode').length
+    const chromeBudget = Math.min(height, Math.max(12, editorRows), Math.max(2, height - identityRows.length - Math.max(dynamic.length ? 2 : 1, essential.length)))
     const keptChrome = budgetInputChrome(chrome, chromeBudget)
     const available = Math.max(0, height - identityRows.length - keptChrome.length)
     const historyReserve = available > essential.length + 3 ? 3 : 0
@@ -271,10 +331,12 @@ export class FrontendSession {
     await this.sessionReady
     if (!current()) return
     this.reading = true
-    this.viewport.startReading()
+    const viewport = this.viewport
+    const generation = this.generation
+    const active = () => generation === this.generation && this.reading && current()
     const { cols, rows } = this.getSize()
-    await this.viewport.prepare(cols, Math.max(1, rows - 3))
-    if (!current()) return
+    await viewport.openReading(cols, Math.max(1, rows - 2), this.isFullscreen, active)
+    if (!active()) return
     this.clearSelection()
     this.onChange()
   }
@@ -292,6 +354,7 @@ export class FrontendSession {
     }
     if (!this.reading) return false
     if (key.name === 'escape' && this.selection?.moved) { this.clearSelection(); this.onChange(); return true }
+    if (!hasDraft && key.char === 'G' && !key.meta && !key.ctrl && this.viewport.newRecords) return this.handleHistoryKey(key)
     if (hasDraft || (key.char && !key.ctrl) || key.meta || ['backspace', 'delete', 'ctrl_u', 'ctrl_w', 'ctrl_j', 'ctrl_v', 'ctrl_z', 'ctrl_y'].includes(key.name)) {
       this.closeHistory()
       return false

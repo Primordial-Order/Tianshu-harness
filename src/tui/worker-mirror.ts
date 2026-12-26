@@ -78,7 +78,7 @@ export class WorkerMirrorStore {
     // council 是 `batch:0` 这类稳定值（deriveStableWorkOrderId），同一会话里
     // 多派几次必然撞 id——不换记录的话，这一轮的转录会续在上一轮后面，worker
     // 视图于是把两个不同目标的执行过程当成一条连续时间线。
-    if (r.closed && !terminal && activity.dispatchId) return
+    if (r.closed && (terminal || activity.dispatchId || activity.attemptId)) return
     if (r.closed && !terminal) {
       r = { messages: [], openText: '', openTextAt: 0 }
       this.records.set(key, r)

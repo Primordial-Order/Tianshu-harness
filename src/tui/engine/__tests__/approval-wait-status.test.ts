@@ -69,8 +69,9 @@ test('审批 resolve 后 → 状态行恢复常规口径', async () => {
   await tick()
 
   stdin.dataHandler!('y')
+  stdin.dataHandler!('\r')
   await tick()
-  assert.deepEqual(resolved, { approved: true }, 'y 应 approve')
+  assert.deepEqual(resolved, { approved: true }, 'y 选中再确认应批准')
 
   out.clear()
   ;(app as unknown as { renderLive: () => void }).renderLive()

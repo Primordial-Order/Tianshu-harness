@@ -1,7 +1,9 @@
 import { UIHistory, historyText, readHistorySource, type UIRecord } from '../ui-history.js'
 import { getTheme, getActiveThemeName } from '../theme.js'
 import { formatMarkdown, parseBlocks, highlightLine, keywordsForLang, type Block } from '../format/markdown.js'
+import { executionExcerpt } from '../format/execution-facts.js'
 import { formatToolCard } from '../format/tool-card.js'
+import { readSummary } from '../format/read-summary.js'
 import { displayWidth, ambiguousWideEnabled, truncateToDisplayWidth } from '../width.js'
 import { useAsciiGlyphs } from '../term-caps.js'
 import { ANSI, ANSI_SEQ_RE, color, enforceTextContract } from './ansi.js'
@@ -92,6 +94,14 @@ export class ConversationViewport {
   private cells: ViewportCell[] = []
   private failure = ''
   private preparing = false
+  // Reading a page and aligning its last visible line are separate operations.
+  private alignedTail?: { count: number; width: number; height: number }
+  private workspace?: string
+  setWorkspace(cwd: string): void {
+    if (this.workspace === cwd) return
+    this.workspace = cwd
+    this.blockCache.clear()
+  }
   private blockCache = new Map<number, string[][]>()
   private cacheAppearance = ''
 
@@ -109,15 +119,26 @@ export class ConversationViewport {
   get status(): string { return this.readingStatus(false) }
   get inlineStatus(): string { return this.readingStatus(true) }
   private readingStatus(inline: boolean): string {
-    if (this.searchMode === 'query') return `/${this.query} · ${this.controller ? '搜索中' : `${this.matches.length}处匹配`} · Enter 结果 · Esc 返回`
-    if (this.searchMode === 'results') return `${this.matches.length ? this.matchIndex + 1 : 0}/${this.matches.length}处匹配 · n/N 跳转 · / 编辑 · Esc 原位置`
-    const parts = [inline ? 'Enter 展开/收起 · ↑↓ 阅读 · PgUp/PgDn 翻页 · 输入返回对话' : '↑↓/j/k 逐行 · PgUp/PgDn 半屏 · / 搜索 · Esc 返回']
-    if (!inline && !this.detail) parts.unshift('! 最近异常 · [ ] 分段')
-    if (this.newRecords) parts.unshift(`有${this.newRecords}条新记录 · Ctrl+End 回到底部`)
-    if (this.streaming) parts.unshift('正在续写')
-    if (this.detail) parts.unshift(`详情第${this.detail.page + 1}页 · ←/→ 换页 · Enter 折叠`)
-    if (this.failure || this.history.diagnostic) parts.unshift('历史记录异常（见提示）')
-    return parts.join(' · ')
+    const width = this.width
+    const fit = (primary: string, options: string[]) => {
+      let label = primary
+      for (const option of options) {
+        if (option && displayWidth(label + ' · ' + option, wide()) <= width) label += ' · ' + option
+      }
+      return label
+    }
+    if (this.searchMode === 'query') return fit('Esc 返回', [
+      this.controller ? '搜索中' : `${this.matches.length}处匹配`, '/' + truncateToDisplayWidth(this.query, Math.max(1, width - 29), wide()), 'Enter 结果',
+    ])
+    if (this.searchMode === 'results') return fit('Esc 原位置', [`${this.matches.length ? this.matchIndex + 1 : 0}/${this.matches.length}处匹配`, 'n/N 跳转', '/ 编辑'])
+    const latest = this.newRecords ? `${this.newRecords} 条新记录 · G 回底` : ''
+    return fit('Esc 返回', [
+      latest, this.failure || this.history.diagnostic ? '历史记录异常（见提示）' : '',
+      this.detail ? `详情第${this.detail.page + 1}页` : inline ? 'Enter 展开/收起' : '! 最近异常',
+      this.detail ? '←/→ 换页' : inline ? '输入返回对话' : '[ ] 分段',
+      this.detail ? 'Enter 折叠' : '/ 搜索', this.streaming ? '正在续写' : '',
+      latest ? 'Ctrl+End 回到底部' : '', '↑↓ 阅读', 'PgUp/PgDn 翻页',
+    ])
   }
 
   setStreaming(value: boolean): void { this.streaming = value }
@@ -162,16 +183,32 @@ export class ConversationViewport {
     this.resizeAnchor = { recordId: record.id, block: this.position.block, lineOffset: row, offset }
   }
 
-  async prepare(width: number, height: number): Promise<void> {
+  /** Complete any live page read before positioning the larger history view.
+   * Only an actively following fullscreen view should realign to the tail. */
+  openReading(width: number, height: number, fullscreen: boolean, current: () => boolean): Promise<void> {
+    const epoch = this.readingEpoch
+    const alignTail = fullscreen && this.following
+    this.startReading()
+    const opening = this.pending.then(async () => {
+      if (epoch === this.readingEpoch && current()) await this.prepare(width, height, alignTail)
+    })
+    // The caller handles the error. A failed read must not poison subsequent navigation.
+    this.pending = opening.catch(() => {})
+    return opening
+  }
+
+  async prepare(width: number, height: number, alignTail = this.following): Promise<void> {
     this.reflow(width)
     this.height = Math.max(1, Math.floor(height))
-    if (this.following) await this.bottom()
+    if (alignTail) await this.bottom()
     else await this.load(this.position.recordIndex)
     this.normalize()
   }
 
   render(width: number, height: number): string[] {
+    const tail = this.alignedTail
     const needs = this.width !== width || this.height !== height || this.loadedCount !== this.history.count
+      || (this.following && (tail?.count !== this.history.count || tail.width !== width || tail.height !== height))
     this.reflow(width)
     this.height = Math.max(1, Math.floor(height))
     if (needs && !this.preparing) {
@@ -266,7 +303,7 @@ export class ConversationViewport {
       this.schedule(async () => { if (this.searchMode === 'results') await this.jumpMatch(key.char === 'N' ? -1 : 1) }); return true
     }
     if (key.ctrl && key.name === 'home') { this.startReading(); this.schedule(async () => { await this.load(0); this.setPosition(0, 0, 0) }); return true }
-    if (key.ctrl && key.name === 'end') { this.following = true; this.observedCount = this.history.count; this.schedule(() => this.bottom()); return true }
+    if ((key.ctrl && key.name === 'end') || (this.searchMode === 'closed' && key.char === 'G' && !key.ctrl && !key.meta)) { this.following = true; this.observedCount = this.history.count; this.schedule(() => this.bottom()); return true }
     if (key.name === 'return') { const epoch = this.readingEpoch; this.schedule(() => this.toggleDetail(epoch)); return true }
     if (this.detail && (key.name === 'right' || key.name === 'left' || key.char === ']' || key.char === '[')) {
       this.schedule(() => this.pageDetail(key.name === 'left' || key.char === '[' ? -1 : 1)); return true
@@ -371,15 +408,22 @@ export class ConversationViewport {
     else {
       result = this.renderBlocks(record)
       if (group && index === group.start) {
-        let tools = 0, thoughts = 0
+        const calls: UIRecord[] = []
+        let thoughts = 0
         for (let i = group.start; i <= group.end; i++) {
-          if (this.records.get(i)?.kind === 'tool') tools++
+          const item = this.records.get(i)
+          if (item?.kind === 'tool') calls.push(item)
           else thoughts++
         }
+        const tools = calls.length
         const expanded = this.processExpanded(group)
         const marker = useAsciiGlyphs() ? expanded ? '-' : '+' : expanded ? '▾' : '▸'
         const historyFailure = record.kind === 'error'
-        const label = historyFailure ? `历史记录${record.name === 'history-corrupt' ? '损坏' : '不可用'} · ${group.end - group.start + 1} 条` : `执行过程 · ${tools} 工具 · ${thoughts} 思考`
+        const read = !thoughts && !historyFailure
+          ? readSummary(calls, this.workspace, this.width - displayWidth(marker + '  [展开]', wide()) - 1) : undefined
+        const label = historyFailure
+          ? `历史记录${record.name === 'history-corrupt' ? '损坏' : '不可用'} · ${group.end - group.start + 1} 条`
+          : read ?? (thoughts ? `执行过程 · ${tools} 工具 · ${thoughts} 思考` : `${tools} 工具`)
         const summary = color(`${marker} ${label} [${expanded ? '收起' : '展开'}]`, historyFailure ? getTheme().error : getTheme().muted)
         result = [wrapViewportText(summary, this.width), ...(expanded ? result : [])]
       }
@@ -390,7 +434,7 @@ export class ConversationViewport {
   private processGroup(index: number): { start: number; end: number } | undefined {
     const record = this.records.get(index)
     const historyFailure = record?.kind === 'error' && ['history-corrupt', 'history-unavailable'].includes(record.name ?? '')
-    const foldable = (candidate?: UIRecord) => historyFailure ? candidate?.kind === 'error' && candidate.name === record.name : candidate?.kind === 'thinking' || candidate?.kind === 'tool' && !candidate.isError && !candidate.standalone && !candidate.partial && !['ask_user_question', 'team_orchestrate', 'council_convene'].includes(candidate.name ?? '')
+    const foldable = (candidate?: UIRecord) => historyFailure ? candidate?.kind === 'error' && candidate.name === record.name : candidate?.kind === 'thinking' || candidate?.kind === 'tool' && !candidate.isError && !candidate.standalone && !candidate.partial && !candidate.attention && !['ask_user_question', 'team_orchestrate', 'council_convene'].includes(candidate.name ?? '')
     if (!foldable(this.records.get(index))) return
     // Only explicit continuations may cross a page. Never fetch additional pages during paint.
     const joinsPrevious = (at: number) => {
@@ -416,23 +460,47 @@ export class ConversationViewport {
       return wrapViewportText(line, width, prefix.startsWith('▎') ? prefix : ' '.repeat(displayWidth(prefix, wide())))
     })
     if (record.kind === 'tool') {
-      const card = formatToolCard({ toolName: record.name ?? 'tool', content: '', isError: record.isError, toolInput: record.input, rawPath: record.rawPath }, theme)
-      const title = wrap([color(this.disclosureTitle(record.factLabel ?? card[0] ?? record.name ?? 'tool', this.detail?.id === record.id), record.isError ? theme.error : record.partial ? theme.warning : theme.secondary)])
-      if (this.detail?.id !== record.id) return record.isError ? [title, wrap([historyText(record.text).split('\n')[0] ?? ''])] : [title]
+      if (this.detail?.id !== record.id && !record.isError && !record.factLabel && record.text.includes('@@')
+          && ['apply_patch', 'edit_file', 'hash_edit', 'write_file'].includes(record.name ?? '')) {
+        const patch = formatToolCard({ toolName: record.name!, content: record.text, compact: true,
+          toolInput: record.input, cwd: this.workspace, columns: this.width, expandHint: 'Enter 展开' }, theme)
+        if (patch.length > 1) return [wrap(patch)]
+      }
+      const card = formatToolCard({ toolName: record.name ?? 'tool', content: '', compact: true, isError: record.isError, toolInput: record.input, rawPath: record.rawPath,
+        cwd: this.detail?.id === record.id ? undefined : this.workspace }, theme)
+      const alert = record.isError ? (useAsciiGlyphs() ? 'x ' : '× ') : record.partial || record.attention ? '! ' : ''
+      const read = !alert && !record.factLabel && Array.isArray(record.input?.file_paths)
+        ? readSummary([record], this.workspace, this.width - displayWidth(' [展开]', wide())) : undefined
+      const heading = record.factLabel ? alert + record.factLabel : read ?? card[0] ?? record.name ?? 'tool'
+      const title = wrap([color(this.disclosureTitle(heading, this.detail?.id === record.id), record.isError ? theme.error : record.partial || record.attention ? theme.warning : theme.secondary)])
+      if (this.detail?.id !== record.id) {
+        const excerpt = (record.isError || record.attention) && executionExcerpt(record.text, record.input)
+        return excerpt ? [title, [truncateToDisplayWidth('  │ ' + excerpt, this.width, wide())]] : [title]
+      }
       return [title, wrap(['参数', JSON.stringify(record.input ?? {}, null, 2)]), ...this.detailBlocks(record)]
     }
     if (record.kind === 'thinking' && this.detail?.id !== record.id) return [wrap([color('思考（已记录） [展开]', theme.dim)])]
+    if (record.kind === 'notice' && record.name === 'project-skip') return [wrap([color(record.text, theme.warning)])]
     if (record.kind === 'notice' && record.name !== 'turn-complete' && (this.detail?.id === record.id || wrap([record.text]).length > 1)) {
       const label = /暂停保存|历史保存失败/.test(record.text) ? '提示 · 历史保存已暂停' : `提示 · ${record.text}`
       const title = wrap([color(this.disclosureTitle(label, this.detail?.id === record.id), theme.warning)])
       return this.detail?.id === record.id ? [title, ...this.detailBlocks(record)] : [title]
     }
-    const labels = { user: useAsciiGlyphs() ? '>' : '❯', assistant: '●', thinking: '思考', approval: '等待审批', error: '错误', boundary: '会话边界', notice: '提示' }
+    if (record.kind === 'approval') {
+      // Old records contain only the request, not its outcome. Never reactivate them.
+      const text = !record.decision && /^等待审批(?:\s|$)/.test(record.text)
+        ? '曾请求审批 · ' + (record.name ?? '工具') + ' · 结果未知'
+        : record.text
+      return [wrap([color(historyText(text), record.attention ? theme.warning : theme.muted)])]
+    }
+    const labels = { user: useAsciiGlyphs() ? '>' : '❯', assistant: useAsciiGlyphs() ? '*' : '✦', thinking: '思考', error: '错误', boundary: '会话边界', notice: '提示' }
     const tint = record.kind === 'error' ? theme.error : record.kind === 'notice' ? theme.warning : record.kind === 'user' ? theme.userColor : record.kind === 'assistant' ? theme.assistantColor : theme.dim
     const conversation = record.kind === 'user' || record.kind === 'assistant'
     if (record.kind === 'notice' && record.name === 'turn-complete') return [wrap([color(record.text, theme.muted)])]
     const role = labels[record.kind]
-    const out: string[][] = conversation ? [] : [wrap([color(labels[record.kind] + (record.rawPath ? ' · Enter 查看全文' : ''), tint)])]
+    // Older static messages use the boundary kind without a typed session transition.
+    const staticMessage = record.kind === 'boundary' && !record.boundary && !record.rawPath
+    const out: string[][] = conversation || staticMessage ? [] : [wrap([color(labels[record.kind] + (record.rawPath ? ' · Enter 查看全文' : ''), tint)])]
     if (this.detail?.id === record.id) out.push(...this.detailBlocks(record))
     else {
       const source = historyText(record.text)
@@ -510,13 +578,18 @@ export class ConversationViewport {
     }
   }
   private async bottom(): Promise<void> {
-    const index = Math.max(0, this.history.count - 1)
+    // move() may fetch newer rows while walking back from this index. A new count or size still
+    // needs its own pass, even when that fetch has already caught up with history.count.
+    const count = this.history.count
+    const height = this.height
+    this.alignedTail = { count, width: this.width, height }
+    const index = Math.max(0, count - 1)
     await this.load(index)
     const record = this.records.get(index)
     if (!record) return
     const blocks = this.blocks(record)
     this.setPosition(index, Math.max(0, blocks.length - 1), blocks.at(-1)?.length ? blocks.at(-1)!.length - 1 : 0)
-    await this.move(-Math.max(0, this.height - 1), Math.max(0, Math.floor(index / 64) * 64 - 64))
+    await this.move(-Math.max(0, height - 1), Math.max(0, Math.floor(index / 64) * 64 - 64))
     if (this.following) this.observedCount = this.history.count
   }
   private search(): void {

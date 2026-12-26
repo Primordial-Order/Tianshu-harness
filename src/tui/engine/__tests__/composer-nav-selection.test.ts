@@ -208,6 +208,21 @@ function mouseHost(frontend: FrontendSession, line: InputLine, copyOnSelect = tr
 const at = (type: MousePress['type'], x: number, y: number): MousePress => ({ type, x, y, button: type === 'move' ? 32 : 0, ctrl: false, shift: false, meta: false })
 
 describe('全屏输入框鼠标交互', () => {
+  it('窄主区里点击软折行按实际显示宽度定位，不使用整个终端的宽度', async () => {
+    const line = new InputLine({ value: '中文' + 'abc'.repeat(8) })
+    const { frontend, y } = await composerSession(line)
+    try {
+      const { host } = mouseHost(frontend, line)
+      const displayed = line.displayLinesWithCaret({ maxWidth: 20, maxLines: 5 })
+      assert.equal(displayed.lines.length, 2)
+      frontend.render(displayed.lines.map((text, i) => ({
+        text, inputLine: i, inputStartCol: 2, ...(i === 1 ? { caretCol: displayed.caret.col } : {}),
+      })), 0, [])
+      new FrontendMouse().handle(at('press', 3, y), host)
+      assert.equal(line.cursor, 16, '第二行起点应跳过第一行 18 个显示列')
+    } finally { frontend.stopFullscreen() }
+  })
+
   it('拖选 → 松开即复制，选区保留可退格删除、可输入替换', async () => {
     const line = new InputLine({ value: 'hello world' })
     const { frontend, y } = await composerSession(line)

@@ -303,6 +303,21 @@ describe('formatToolCard — compact 投影', () => {
     assert.ok(!rows.some(row => row.includes('diff:')), rows.join('|'))
   })
 
+  it('compact patch keeps changed rows, absolute hunk line numbers and an accessible full diff', () => {
+    const content = '--- a/src/example.ts\n+++ b/src/example.ts\n@@ -41,3 +41,3 @@\n context\n-before\n+after\n tail'
+    const options = { toolName: 'edit_file', content, columns: 80, toolInput: { file_path: 'src/example.ts' } }
+    const rows = render({ ...options, compact: true })
+    assert.equal(rows.length, 3)
+    assert.match(rows[0]!, /src\/example.ts.*\+1 −1/)
+    assert.match(rows[1]!, /42.*-before/)
+    assert.match(rows[2]!, /42.*\+after/)
+    const detail = render({ ...options, expanded: true }).join('\n')
+    assert.match(detail, /@@ -41/)
+    assert.match(detail, /context/)
+    const error = render({ ...options, compact: true, isError: true }).join('\n')
+    assert.doesNotMatch(error, /已修改/)
+  })
+
   it('小 diff 与大 diff 统计保持原有可见性', () => {
     const small = '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new'
     const large = [

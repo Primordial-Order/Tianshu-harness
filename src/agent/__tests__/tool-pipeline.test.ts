@@ -125,6 +125,58 @@ describe('executeToolUse', () => {
     }
   }
 
+  it('forwards cancellation and search completeness separately from textual output', async () => {
+    for (const [name, input, facts] of [
+      ['grep', { pattern: 'none' }, { searchOutcome: 'empty' }],
+      ['bash', { command: 'node example.js' }, { commandState: 'cancelled' }],
+      ['bash', { command: 'node example.js' }, { backgroundJobId: 'job2' }],
+    ] as const) {
+      const deps = makeDeps()
+      deps.config.toolRegistry.execute = async () => ({ content: 'example', isError: false, ...facts })
+      let observed: import('../loop-types.js').ToolDisplayEvidence | undefined
+      await executeToolUse({ id: 'display', name, input }, deps, { ...noopCallbacks, onToolResult: (...args: unknown[]) => {
+        observed = args[6] as typeof observed
+      } } as any, 1, false)
+      assert.equal(observed?.searchOutcome, 'searchOutcome' in facts ? facts.searchOutcome : undefined)
+      assert.equal(observed?.commandState, 'commandState' in facts ? facts.commandState : undefined)
+      assert.equal(observed?.backgroundJobId, 'backgroundJobId' in facts ? facts.backgroundJobId : undefined)
+    }
+  })
+
+  it('retains batch coverage and stale state without placing extra commands in the display evidence', async () => {
+    const deps = makeDeps()
+    const record = { command: 'node --test one.js', executionId: 'a', status: 'passed', scope: 'targeted',
+      outcome: 'passed', executionState: 'exited', coverageStatus: 'complete', passed: 1, failed: 0, countsReliable: true } as const
+    const extra = { ...record, command: 'node --test two.js', executionId: 'b', stale: true }
+    const { summarizeVerification } = await import('../../tools/verification-summary.js')
+    deps.config.toolRegistry.execute = async () => ({ content: 'test', verification: record, extraVerifications: [extra],
+      verificationSummary: summarizeVerification([record, extra], 2, 2) })
+    let observed: import('../loop-types.js').ToolDisplayEvidence | undefined
+    await executeToolUse({ id: 'batch', name: 'run_planned_tests', input: {} }, deps,
+      { ...noopCallbacks, onToolResult: (...args: any[]) => { observed = args[6] } } as any, 1, false)
+    assert.equal(observed?.verification?.passed, 2)
+    assert.equal(observed?.receipt?.scope, 'targeted')
+    assert.equal(observed?.additionalReceipts?.[0]?.stale, true)
+    assert.doesNotMatch(JSON.stringify(observed?.additionalReceipts), /two\.js/)
+  })
+
+  it('passes single command verification to the CLI without promoting untrusted counts to public totals', async () => {
+    const deps = makeDeps()
+    const command = 'node --test test.js'
+    deps.config.toolRegistry.execute = async () => ({
+      content: 'PASS 999', command, isError: false, exitCode: 1,
+      verification: { command, executionId: 'r1', executionState: 'exited', status: 'failed', outcome: 'failed',
+        scope: 'targeted', kind: 'test', countsReliable: false, passed: 999, failed: 0, exitCode: 1 },
+    })
+    let observed: import('../loop-types.js').ToolDisplayEvidence | undefined
+    await executeToolUse({ id: 'receipt', name: 'bash', input: { command } }, deps,
+      { ...noopCallbacks, onToolResult: (...args: any[]) => { observed = args[6] } } as any, 1, false)
+    assert.equal(observed?.exitCode, 1)
+    assert.equal(observed?.receipt?.status, 'failed')
+    assert.equal(observed?.receipt?.passed, undefined)
+    assert.equal(observed?.verification, undefined)
+  })
+
   it('successful execution owns one terminal trace event instead of inflating plan and retrospective counts', async () => {
     const result = await executeToolUse({ id: 'once-only', name: 'test_tool', input: {} }, makeDeps(), noopCallbacks as any, 1, false)
     assert.equal(result.traceStore.events.filter(e => e.kind === 'tool').length, 1)
@@ -1201,7 +1253,12 @@ describe('executeToolUse', () => {
         },
       } as any,
     })
-    const callbacks = { ...noopCallbacks, onToolResult: (_id: string, _name: string, content: string) => { callbackChunks.push(content) } }
+    const callbacks = { ...noopCallbacks, onToolResult: (_id: string, _name: string, content: string, ...rest: unknown[]) => {
+      if (content.includes('Sensitive-area preflight required')) {
+        assert.equal((rest[3] as import('../loop-types.js').ToolDisplayEvidence | undefined)?.notice, 'sensitive-preflight')
+      }
+      callbackChunks.push(content)
+    } }
 
     await executeToolUse(
       { id: 'tu-sensitive-edit', name: 'edit_file', input: { file_path: 'src/context/project-memory-loader.ts' } },

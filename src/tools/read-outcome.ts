@@ -1,6 +1,17 @@
 export type ReadItem = 'full' | 'partial' | 'failed' | 'skipped'
 
 /** Positions refer to the original arguments. No file content or paths travel in this record. */
+export type ReadDiagnostic = { index: number; code: 'ENOENT' | 'EACCES' | 'EPERM' | 'EISDIR' | 'ENOTDIR' | 'IGNORED' }
+
+/** Never transfer exception strings, absolute paths, or file bodies to the UI history. */
+export function readDiagnostic(index: number, error: unknown): ReadDiagnostic | undefined {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code
+  switch (code) {
+    case 'ENOENT': case 'EACCES': case 'EPERM': case 'EISDIR': case 'ENOTDIR': case 'IGNORED': return { index, code }
+    default: return undefined
+  }
+}
+
 export interface ReadOutcome {
   total: number
   succeeded: number

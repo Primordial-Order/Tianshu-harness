@@ -28,6 +28,7 @@ export interface OverlayNavState {
   chronicleIndex: number
   tasksIndex: number
   tasksSelectedId?: string
+  tasksSelectedOwner?: 'main' | 'worker' | 'job'
   tasksFilter: import('../format/overlay.js').TasksFilter
   jobsIndex: number
   /** jobs overlay 的稳定选中——行按 running 优先/startedAt 倒序重排，index 会

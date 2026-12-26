@@ -67,9 +67,9 @@ function enableCliCompileCache(): void {
   }
 }
 
-enableCliCompileCache()
-
 const args = process.argv.slice(2)
+// Printing a font template is a read-only operation, even with an empty HOME.
+if (args[0] !== '--font-config') enableCliCompileCache()
 
 // --help / --version 在任何重模块加载前处理（与 main.ts 的输出逐字一致）。
 if (args.includes('--help') || args.includes('-h')) {

@@ -373,8 +373,22 @@ export interface DomainResolvedPayload {
   reason: 'keyword' | 'fallback'
 }
 
+/** In-process only. No command, diagnostic body or filesystem reference on the public event transports. */
+export type DisplayReceipt = Pick<import('../tools/types.js').VerificationMetadata,
+  'status' | 'outcome' | 'executionState' | 'coverageStatus' | 'attribution' | 'kind' |
+  'stale' | 'passed' | 'failed' | 'skipped' | 'exitCode'> & { scope?: import('../tools/types.js').VerificationMetadata['scope'] }
+
 export interface ToolDisplayEvidence {
+  receipt?: DisplayReceipt
+  additionalReceipts?: DisplayReceipt[]
+  backgroundJobId?: string
+  notice?: 'sensitive-preflight'
+  commandState?: import('../tools/types.js').ToolResult['commandState']
+  searchOutcome?: import('../tools/types.js').ToolResult['searchOutcome']
+  disposition?: 'denied' | 'blocked'
+  errorClass?: import('../tools/types.js').ToolErrorClass
   read?: import('../tools/read-outcome.js').ReadOutcome
+  readDiagnostics?: import('../tools/read-outcome.js').ReadDiagnostic[]
   verification?: { outcome: 'passed' | 'failed' | 'unknown'; passed?: number; failed?: number; skipped?: number }
   skillDraft?: import('../server/protocol.js').SkillDraftReference
   generatedImageId?: string

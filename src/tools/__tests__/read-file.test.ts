@@ -294,6 +294,7 @@ describe('READ_FILE_TOOL multi-read', () => {
       toolUseId: 'test',
       cwd: dir,
     })
+    assert.deepEqual(result.readDiagnostics, [{ index: 1, code: 'ENOENT' }])
     // Should succeed overall but contain an error for the missing file
     assert.match(result.content, /const a = 1/)
     assert.match(result.content, /Error:/)

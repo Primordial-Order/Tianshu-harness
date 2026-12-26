@@ -252,6 +252,13 @@ function verificationKey(event: TaskLedgerEvent): string {
   return `${normalizeCommand(command)}::${scope}::${identity}`
 }
 
+/** The TUI also needs the raw receipt fields discarded during ledger normalization. */
+export function verificationReceiptKey(check: VerificationMetadata): string {
+  return verificationKey({
+    type: 'verification', timestamp: check.timestamp ?? 0, command: check.command, status: check.status, meta: { ...check },
+  })
+}
+
 /**
  * Deduplicate verification events by (command, scope) key.
  * Later events supersede earlier events with the same key.

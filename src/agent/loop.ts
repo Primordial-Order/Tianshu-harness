@@ -561,11 +561,10 @@ export class AgentLoop {
     this.latestStopReason = r
     if (!this.persist) return
     try {
+      const { source, turn, voluntary } = r
       this.persist.updateMetadata({
         lastStopReason: {
-          source: r.source,
-          turn: r.turn,
-          voluntary: r.voluntary,
+          source, turn, voluntary,
           ...(r.detail !== undefined && { detail: r.detail }),
           ...(r.score !== undefined && { score: r.score }),
           ...(r.level !== undefined && { level: r.level }),

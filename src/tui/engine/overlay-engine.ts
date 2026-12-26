@@ -25,7 +25,7 @@ function stripAnsi(s: string): string {
 }
 
 export type OverlayId = 'starmap' | 'cockpit' | 'chronicle' | 'pager' | 'command-palette' | string
-export interface OverlayMenuHit { index: number; workerId?: string }
+export interface OverlayMenuHit { index: number; maxColumn?: number; workerId?: string; owner?: 'main' | 'worker' | 'job' }
 export type OverlayMenuLines = string[] & { menuRows: Map<number, OverlayMenuHit> }
 export function createMenuLines(): OverlayMenuLines { return Object.assign([] as string[], { menuRows: new Map<number, OverlayMenuHit>() }) }
 
@@ -143,7 +143,9 @@ export class OverlayEngine {
 
   rowText(row: number): string { return stripAnsi(this.lastFrame[row - 1] ?? '') }
   menuHit(x: number, y: number): OverlayMenuHit | undefined {
-    return x >= 1 && x <= this.lastCols && y >= 1 && y <= this.lastRows ? this.menuRows.get(y) : undefined
+    if (x < 1 || x > this.lastCols || y < 1 || y > this.lastRows) return undefined
+    const hit = this.menuRows.get(y)
+    return hit && x <= (hit.maxColumn ?? this.lastCols) ? hit : undefined
   }
 
   // ── internal ─────────────────────────────────────────────────

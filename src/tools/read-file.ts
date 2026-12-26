@@ -21,7 +21,7 @@ import { canonicalPathKey, relativePosix } from '../path-format.js'
 import { OFFICE_EXTENSIONS, readOfficeFile } from './office-reader.js'
 import { extractDocumentText } from './doc-extract.js'
 import { normalizeVisionImageDataUrl } from '../utils/image-bytes.js'
-import { readOutcome, type ReadItem } from './read-outcome.js'
+import { readDiagnostic, type ReadDiagnostic, readOutcome, type ReadItem } from './read-outcome.js'
 import { buildFocusedReadView } from './focused-read.js'
 import { readExplicitRange, supplyNoRangeContent, headBoundedPayload, READ_WHOLE_MAX_BYTES } from './read-file-range.js'
 import { buildLogPreviewContent, buildFileUiOutput } from './read-file-views.js'
@@ -476,13 +476,13 @@ export async function readFilePayload(cwd: string, options: ReadFilePayloadOptio
   let fileStat: Awaited<ReturnType<typeof stat>>
   try {
     fileStat = await stat(filePath)
-  } catch {
-    throw new Error(`File not found: ${filePath}`)
+  } catch (error) {
+    throw Object.assign(new Error(`File not found: ${filePath}`), { code: (error as NodeJS.ErrnoException).code })
   }
 
   const filter = await getGitignoreFilter(cwd)
   if (filter.isIgnored(cwd, filePath) && !isRivetStatePath(cwd, filePath)) {
-    throw new Error(`File is gitignored (node_modules, build artifacts, etc.): ${filePath}`)
+    throw Object.assign(new Error(`File is gitignored (node_modules, build artifacts, etc.): ${filePath}`), { code: 'IGNORED' })
   }
 
   // Reject binary files with a clear error — the tool description promises this.
@@ -1082,6 +1082,7 @@ async function handleMultiRead(
   const fileStates: FileStateReceipt[] = []
   let totalBytes = 0
   // At most five I/O attempts. Excess positions are skipped, never opened.
+  const diagnostics: ReadDiagnostic[] = []
   const items: ReadItem[] = Array.from({ length: Math.min(paths.length, 64) }, () => 'skipped')
   for (let index = 0; index < limit; index++) {
     const rawPath = paths[index]
@@ -1126,6 +1127,8 @@ async function handleMultiRead(
       const display = trimmed.startsWith(params.cwd) ? relativePosix(params.cwd, trimmed) : trimmed
       sections.push(`── ${display} ──\nError: ${msg}`)
       items[index] = 'failed'
+      const diagnostic = readDiagnostic(index, err)
+      if (diagnostic) diagnostics.push(diagnostic)
     }
   }
   trimFileReadHistory()
@@ -1135,6 +1138,7 @@ async function handleMultiRead(
   return {
     content: sections.join('\n\n'),
     read,
+    ...(diagnostics.length ? { readDiagnostics: diagnostics } : {}),
     ...(read.succeeded ? {} : { isError: true }),
     fileStates,
     readPaths,

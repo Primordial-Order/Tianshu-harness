@@ -94,6 +94,7 @@ test('迟到的解释不得落到下一条待批项上', async () => {
 
   // 用户不等解释就批了，紧接着来了第二条待批项。
   stdin.dataHandler!('y')
+  stdin.dataHandler!('\r')
   await tick()
   void internals.handleApprovalRequired('a2', 'bash', { command: 'rm -rf /' })
   await tick()
@@ -120,6 +121,7 @@ test('切换待批项时清空上一条的解释', async () => {
   assert.ok(internals.approvalIntentController.riskExplanation, '前置条件：第一条已有解释')
 
   stdin.dataHandler!('y')
+  stdin.dataHandler!('\r')
   await tick()
   void internals.handleApprovalRequired('a2', 'bash', { command: 'rm -rf /' })
   await tick()
@@ -137,6 +139,7 @@ test('未注入解释器时 Ctrl+E 静默无效，不影响审批', async () => 
 
   assert.equal(internals.approvalIntentController.riskExplainPending, false)
   stdin.dataHandler!('y')
+  stdin.dataHandler!('\r')
   assert.ok(await pending, '审批本身照常可用')
 })
 
@@ -152,5 +155,6 @@ test('解释器抛错 → 记错误但审批仍可完成', async () => {
   assert.match(internals.approvalIntentController.riskExplainError, /network down/)
   assert.equal(internals.approvalIntentController.riskExplainPending, false)
   stdin.dataHandler!('y')
+  stdin.dataHandler!('\r')
   assert.ok(await pending)
 })

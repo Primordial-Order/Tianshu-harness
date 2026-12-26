@@ -1,6 +1,7 @@
-import { resolve } from 'node:path'
-import { isPathUnder } from '../../tools/path-grants.js'
+import { displayToolInput, historyText } from '../ui-history.js'
+import { outOfWorkspaceFilePaths } from '../../agent/tool-path-access.js'
 import type { ApprovalResult } from '../../agent/approval-edit.js'
+import type { KeyPress } from './input-handler.js'
 import type { RiskExplanation } from '../../agent/risk-explain.js'
 
 export interface PendingApproval {
@@ -24,24 +25,122 @@ export class ApprovalIntentController {
 
   get approvalPending(): PendingApproval | null { return this.approvals[0] ?? null }
   get approvalCount(): number { return this.approvals.length }
-  enqueue(approval: PendingApproval): void { this.approvals.push(approval) }
-  shift(): PendingApproval | undefined { return this.approvals.shift() }
+  private settled = 0
+  get position(): string {
+    const total = this.settled + this.approvalCount
+    return total > 1 ? (this.settled + 1) + '/' + total : ''
+  }
+  deferred = false
+  confirmationBlocked = true
+  reviewed = false
+  enqueue(approval: PendingApproval): void {
+    if (!this.approvalCount) this.settled = 0
+    this.approvals.push(approval)
+    this.clearChoice()
+  }
+  shift(): PendingApproval | undefined {
+    if (this.approvalCount) this.settled++
+    const request = this.approvals.shift()
+    if (!this.approvalCount) this.resetEditing()
+    return request
+  }
+  clearChoice(): void { this.approvalOptionIndex = -1 }
+  move(delta: -1 | 1): void {
+    const choices = (this.riskExplanation || this.riskExplainPending ? 3 : 4) + Number(this.showRememberOption)
+    this.approvalOptionIndex = this.approvalOptionIndex < 0
+      ? (delta === 1 ? 0 : choices - 1)
+      : (this.approvalOptionIndex + choices + delta) % choices
+  }
+  /** Return an effect only for this request. Selection and confirmation are distinct deliveries. */
+  choose(key: KeyPress, singleKey: boolean, focused: boolean): 'approve' | 'remember' | 'decline' | 'edit' | 'explain' | 'detail' | undefined {
+    if (key.name === 'ctrl_c') return 'decline'
+    if (!focused || (!singleKey && key.name !== 'escape')) {
+      this.clearChoice()
+      return
+    }
+    const c = key.char.toLowerCase()
+    if (key.name === 'up' || key.name === 'down') {
+      this.move(key.name === 'up' ? -1 : 1)
+    } else if (key.name === 'return') {
+      const choice = this.approvalOptionIndex
+      this.clearChoice()
+      if (choice === 1) return 'decline'
+      if (choice === 2) return 'edit'
+      if (choice === 0 || (choice === 3 && this.showRememberOption)) {
+        if (!this.confirmationBlocked) return choice === 0 ? 'approve' : 'remember'
+      } else if (choice >= 0) return 'explain'
+    } else if (c === 'y') this.approvalOptionIndex = 0
+    else if (c === 'r' && this.showRememberOption) this.approvalOptionIndex = 3
+    else {
+      this.clearChoice()
+      if (key.name === 'escape' || c === 'n') return 'decline'
+      if (key.name === 'ctrl_e') return 'explain'
+      if (c === 'e') return 'edit'
+      if (c === 'v') return 'detail'
+    }
+  }
+
+  async explain(explainer: (name: string, input: Record<string, unknown>) => Promise<RiskExplanation | null>, render: () => void): Promise<void> {
+    const pending = this.approvalPending
+    if (!pending || this.riskExplainPending || this.riskExplanation) return
+    this.riskExplainPending = true
+    this.riskExplainError = ''
+    this.clearChoice()
+    render()
+    const input = pending.input
+    const current = () => this.approvalPending === pending && pending.input === input
+    try {
+      const result = await explainer(pending.name, input)
+      if (!current()) return
+      if (result) this.riskExplanation = { ...result, lines: result.lines.map(historyText) }
+      else this.riskExplainError = '模型未返回可用结果'
+    } catch (error) {
+      if (current()) this.riskExplainError = historyText(error instanceof Error ? error.message : String(error))
+    } finally {
+      if (current()) {
+        this.riskExplainPending = false
+        render()
+      }
+    }
+  }
+
   drain(): PendingApproval[] { return this.approvals.splice(0) }
   activateCurrent(cwd?: string): boolean {
     const pending = this.approvalPending
     if (!pending) return false
     this.resetEditing()
-    this.showRememberOption = cwd !== undefined && approvalTargetsOutOfWorkspace(cwd, pending.name, pending.input)
+    this.updateScope(cwd)
     return true
   }
 
-  rejectAll(): void {
+  preview: Record<string, unknown> = {}
+  masked = false
+  pathGrant?: NonNullable<ReturnType<typeof outOfWorkspaceFilePaths>>
+
+  /** Use the same path and grant calculation as the tool gate, only when the request changes. */
+  updateScope(cwd?: string): void {
+    const pending = this.approvalPending
+    const input = pending?.input ?? {}
+    this.preview = displayToolInput(input)
+    this.masked = this.preview !== input
+    this.pathGrant = cwd && pending ? outOfWorkspaceFilePaths(cwd, pending.name, pending.input) ?? undefined : undefined
+    this.showRememberOption = !!this.pathGrant && !!pending &&
+      ['read_file', 'write_file', 'edit_file', 'hash_edit'].includes(pending.name)
+  }
+
+  rejectAll(archive?: (request: PendingApproval) => void): void {
     const pending = this.drain()
     this.resetEditing()
-    for (const approval of pending) approval.resolve(false)
+    for (const approval of pending) {
+      approval.resolve(false)
+      archive?.(approval)
+    }
   }
 
   private resetEditing(): void {
+    this.preview = {}
+    this.masked = false
+    this.deferred = false
     this.editedInput = undefined
     this.approvalEditMode = false
     this.approvalEditError = ''
@@ -55,7 +154,7 @@ export class ApprovalIntentController {
    * 审批选项列表的光标行。0 批准 / 1 拒绝 / 2 编辑 JSON；`showRememberOption`
    * 时 3 为「批准并记住此目录」；无风险解释行时末项为「解释风险」。
    */
-  approvalOptionIndex = 0
+  approvalOptionIndex = -1
   /**
    * 当前待批项是否涉及工作区外路径（read/write/edit/hash_edit 且目标不在
    * cwd 下）。为 true 时选项表插入「批准并记住此目录」——记住把目录授权
@@ -73,30 +172,10 @@ export class ApprovalIntentController {
     this.riskExplanation = null
     this.riskExplainPending = false
     this.riskExplainError = ''
-    this.approvalOptionIndex = 0
+    this.clearChoice()
+    this.reviewed = false
+    this.confirmationBlocked = true
     this.showRememberOption = false
+    this.pathGrant = undefined
   }
-}
-
-/**
- * 审批的工具调用是否涉及工作区外路径（决定是否显示「批准并记住此目录」）。
- * 与 tool-pipeline 的 outOfWorkspaceFilePaths 消费 remember 的工具集严格对齐：
- * 只有这四个文件工具的批准会经 `resolved.remember` 持久化目录授权；其他工具
- * （如 request_path_access，其 remember 是模型侧参数）显示了记住选项也不会
- * 生效，宁可不显示也不给用户一个勾了没用的按钮。
- */
-export function approvalTargetsOutOfWorkspace(cwd: string, toolName: string, input: Record<string, unknown>): boolean {
-  if (toolName !== 'read_file' && toolName !== 'write_file' && toolName !== 'edit_file' && toolName !== 'hash_edit') {
-    return false
-  }
-  const candidates: string[] = []
-  if (typeof input.file_path === 'string') candidates.push(input.file_path)
-  if (Array.isArray(input.file_paths)) {
-    for (const p of input.file_paths) if (typeof p === 'string') candidates.push(p)
-  }
-  // 两端都要 resolve 到同一「世界」：Windows 上 resolve(cwd, c) 产出 C:\…
-  // 绝对形式，而裸 cwd（POSIX 风格，如测试/配置里的 /workspace）归一后是
-  // \workspace——前缀判定必然 false，工作区内文件被误判为工作区外
-  // （审批误显示「批准并记住此目录」）。POSIX 上 resolve 恒等，行为不变。
-  return candidates.some(c => !isPathUnder(resolve(cwd), resolve(cwd, c)))
 }

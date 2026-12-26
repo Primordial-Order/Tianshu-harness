@@ -1,24 +1,15 @@
-/**
- * 线框字符集与框体几何 —— 输入框、首屏欢迎框等「圆角盒」的单一事实源。
- *
- * 拆出来的原因是**等宽契约**：首屏欢迎框必须与输入框逐列咬合（左右边线同列、
- * 总宽相同），否则两个框上下叠在一起时会错位。宽度公式若在 app.ts 与
- * welcome.ts 各写一份，改其中一处就会静默破坏对齐——放这里共享。
- */
+/** 欢迎页与面板的闭合框样式。开放式输入区的几何见 format/input-frame.ts。 */
 
 import { useAsciiBorders } from './term-caps.js'
 
 export interface BoxCharSet { tl: string; tr: string; bl: string; br: string; h: string; v: string; m: string }
 
-/**
- * 输入框线框字符集（按 separator 主题）。纯字面量，提升到模块级避免 renderLive
- * 每帧重建对象字面量。getInputChrome 据此缓存着色后的 leftBar/rightBar/botBorder。
- */
+/** 按主题共享字符集，避免每帧重新创建。 */
 export const INPUT_BOX_CHARS = {
   thin:  { tl: '╭', tr: '╮', bl: '╰', br: '╯', h: '─', v: '│', m: '┬' },
   thick: { tl: '┏', tr: '┓', bl: '┗', br: '┛', h: '━', v: '┃', m: '┳' },
   dots:  { tl: '╭', tr: '╮', bl: '╰', br: '╯', h: '┄', v: '┊', m: '┬' },
-  /** Kimi Code 风格：圆角 thin 字面 + 顶框内嵌模型名标签。字面量与 thin 一致。 */
+  /** Kimi 风格的线框与 thin 共用相同字形。 */
   kimi:  { tl: '╭', tr: '╮', bl: '╰', br: '╯', h: '─', v: '│', m: '┬' },
   /**
    * legacy conhost 降级档：GBK 点阵字体把框线字符按 2 列渲染（或缺字形出
@@ -30,8 +21,7 @@ export const INPUT_BOX_CHARS = {
 
 /**
  * 按 separator 取线框字符集，未知 separator 回退到 thin。返回值确定非空。
- * legacy conhost（useAsciiBorders）下无条件走 ascii 档——该开关进程内恒定
- * （term-caps 缓存），getInputChrome 的 memo key 无需包含它。
+ * legacy conhost（useAsciiBorders）下无条件走 ascii 档。
  */
 export function boxCharsFor(separator: string): BoxCharSet {
   if (useAsciiBorders()) return INPUT_BOX_CHARS.ascii
@@ -44,7 +34,7 @@ export function boxCharsFor(separator: string): BoxCharSet {
 }
 
 /**
- * 框内内容区宽度（不含 `│ ` 与 ` │`）。首屏欢迎框与输入框共用，保证等宽。
+ * 框内内容区宽度（不含 `│ ` 与 ` │`）。欢迎框的内外宽度均从此处计算。
  *
  * 硬约束：框体外宽 = inner + 4（`│ ` + inner + ` │`）必须 ≤ columns，否则
  * 右边线折到下一行。故 inner 上限 = columns - 4。

@@ -35,12 +35,13 @@ for (const stage of ['text', 'image'] as const) {
       })
       try {
         const approval = app.callbacks.onApprovalRequired!('t1', 'write_file', { path: 'example.ts', content: 'original' })
+        stdin.dataHandler!('\t')
         stdin.dataHandler!('e')
         assert.ok(app.getInputValue().includes('example.ts'), 'real edit key must load the approval draft')
         stdin.dataHandler!('\x16')
         await tick()
         assert.equal(started, true, 'clipboard read must actually be pending')
-        if (exit === 'approve') { stdin.dataHandler!('\r'); stdin.dataHandler!('y') }
+        if (exit === 'approve') { stdin.dataHandler!('\r'); stdin.dataHandler!('y'); stdin.dataHandler!('\r') }
         else if (exit === 'escape-deny') { stdin.dataHandler!('\x1b'); await new Promise(resolve => setTimeout(resolve, 100)); stdin.dataHandler!('n') }
         else if (exit === 'ctrl-c') stdin.dataHandler!('\x03')
         else app.callbacks.onAbort()
@@ -67,7 +68,9 @@ test('conversation paste pending across an approval prompt is discarded after re
     await tick()
     assert.equal(started, true)
     const approval = app.callbacks.onApprovalRequired!('t1', 'write_file', { path: 'example.ts', content: 'original' })
+    stdin.dataHandler!('\t')
     stdin.dataHandler!('y')
+    stdin.dataHandler!('\r')
     await approval
     release('late conversation clipboard')
     await tick()
@@ -81,6 +84,7 @@ test('clipboard paste for the current approval editor remains available', async 
   setClipboardReader({ readImage: async () => null, readText: async () => 'current clipboard' })
   try {
     void app.callbacks.onApprovalRequired!('t1', 'write_file', { path: 'example.ts', content: 'original' })
+    stdin.dataHandler!('\t')
     stdin.dataHandler!('e')
     stdin.dataHandler!('\x16')
     await tick()

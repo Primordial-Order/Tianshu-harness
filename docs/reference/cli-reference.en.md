@@ -36,6 +36,7 @@ tags: [cli, reference, configuration, keybindings, english]
 | `--terminal-mode <mode>` | Terminal UI mode: `auto` (default) / `captured-pty` (plain-text line UI for remote/SSH/mobile) / `native` |
 | `--screen-reader` | Screen-reader mode (dynamic segments not rendered; periodic redraw halted) |
 | `--skip-welcome` | Skip the welcome screen |
+| `--font-config <host> [preset]` | Print a font template for a terminal profile |
 | `--stream-events <path>` | Mirror this run as NDJSON `SessionEvent`s to a file |
 
 **Subcommands**:
@@ -108,17 +109,49 @@ Design-first workflow (`/plan-mode` toggle, or automatic entry on complex tasks 
 
 | Key | Action |
 |-----|--------|
-| `Enter` / `Shift+Enter` | Send message / insert newline |
-| `Alt+Enter` or `/steer <text>` | Immediate mid-stream interrupt (`now` priority at next tool boundary) |
+| `Enter` / `Shift+Enter` | Send or queue a message in single-line mode / insert a newline. Press `↑` with an empty prompt to edit the newest pending message. |
+| `Alt+Enter` or `/steer <text>` | Request priority delivery at the next available tool or turn boundary |
 | `Ctrl+C` | Abort active run; clear non-empty input; double-press within 2s when idle to exit |
 | `Esc` / `Esc Esc` (<400ms) | Close overlay or interrupt active run / double-tap to open **Rewind** |
 | `Ctrl+P` | Command palette (fuzzy search all slash commands and surface actions) |
 | `Ctrl+]` | Toggle right-side fleet/DAG/todo/token drawer (wide terminals ≥100 cols) |
 | `Ctrl+R` | History search overlay (when idle) |
-| `Ctrl+O` / `Ctrl+T` | Expand/collapse truncated tool output / thinking block |
+| `Ctrl+O` / `Ctrl+T` | Open session history (`/pager`) or tasks (`/tasks`). The legacy bindings show the last tool result or the thinking block. |
+| `Ctrl+S` / `Ctrl+Q` | Stash or swap a draft (`/stash`) and toggle output freeze. With legacy bindings, these keys freeze and resume output. |
 | `Ctrl+V` | Paste clipboard image (auto-converted to inline base64) |
 | `@` | Trigger `@file:` / `@folder:` / `@symbol:` completion |
 | `F1`–`F8` | Direct bindings: `F1` `/help` · `F2` `/tasks` · `F3` `/cache` · `F4` `/cockpit` · `F5` `/theme` · `F6` `/model` · `F7` `/permission` · `F8` `/sessions` |
+
+Run `/keybindings` to check your active shortcuts. Classic mode keeps native scrollback. To switch while idle, use `/tui fullscreen` or `/tui classic`.
+
+**History.** Open `/pager` and press `!` to jump to the latest item needing attention. Move between groups with `[` and `]`, expand with `Enter`, and search with `/`. Outside search, `G` follows new output and `Esc` returns to chat. An exit code of zero describes a process. Check the turn summary for verification coverage.
+
+**Tool approvals.** When editing a draft, use `Tab` or `F9` to focus the request. Inspect the command and directory scope with `v`, edit JSON with `e`, or request a risk explanation with `Ctrl+E`. Use the arrow keys or `y` to select approval, then press `Enter` separately. Select `r` only when you want to remember the offered directory grant. In the approval panel, `n` or `Esc` declines. Each new request or edit requires a fresh choice.
+
+### Welcome, colors and type
+
+A new session shows the active model, approval mode and workspace. The first-run screen lets you preview themes with the arrow keys, switch the language with `L` and cycle font recommendations with `F`. Press `Enter` to save or `Esc` to discard the preview. Existing users can open these controls directly.
+
+| Goal | Command |
+|---|---|
+| Preview a theme | Open `/theme` or press `F5`. Use `Enter` for this session or `s` to save the default. Existing named and custom themes remain available. |
+| Choose a background | `/theme auto` checks `COLORFGBG` and then OSC 11 at startup. It falls back to dark if detection fails. Choose `/theme tianshu-dark` or `/theme tianshu-light` to pin the palette. |
+| Change the home language | `/tui language en` or `/tui language zh` changes the welcome screen, appearance previews, `/connect` setup and prompt hints. `/tui language auto` follows `RIVET_LANG` and defaults to Chinese. Model replies are unaffected. |
+| Preview a welcome screen | In `/settings`, open Appearance (外观与终端) → Welcome (欢迎页). Use the arrow keys to preview, `Enter` to select and `Ctrl+S` to save for the next launch. `Esc` cancels the preview. |
+| Resume or skip | Resumed sessions get a single status line. `--skip-welcome` skips startup guidance. Setting `RIVET_WELCOME_GREETING=1` enables an optional Chinese greeting that may use the configured greeting model. |
+| Check fonts | `/font` shows an alignment sample in the current terminal. Try `/font system`, `/font sarasa` for [Sarasa Fixed SC](https://github.com/be5invis/Sarasa-Gothic), or `/font jetbrains` for JetBrains Mono with Sarasa Fixed SC. |
+
+The default `full` design shows a shaded TIANSHU wordmark and a two-column workspace overview on wide terminals. Other choices include a three-row wordmark (`compact`), the Chinese wordmark (`hanzi`), the Big Dipper (`dipper`), an astronaut (`pilot`) and a project panel (`workspace`). To try one for a single launch on macOS or Linux, run `RIVET_WELCOME_LOGO=dipper tianshu --new`. This overrides your saved choice for that run. Small windows keep the approval mode and workspace in view by simplifying the artwork.
+
+In the default layout, type between the two horizontal lines. Press `Ctrl+J` for a new line. Continuation lines align with the first line of text. After your first message, an empty prompt shows only `❯` and the cursor. The status line below shows shortcuts for the current action and hides long project paths when space is tight.
+
+Tianshu stores your preference locally. The terminal controls its own typeface and size. Install any missing fonts yourself and merge the suggested changes into the existing profile. To print a template, open `/font vscode` in the TUI or run the following command in your shell.
+
+```sh
+tianshu --font-config vscode sarasa
+```
+
+The targets are [`vscode`](https://code.visualstudio.com/docs/terminal/appearance) and [`windows`](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-appearance) for JSON settings, [`wezterm`](https://wezterm.org/config/lua/wezterm/font_with_fallback.html) for Lua, and [`iterm2`](https://iterm2.com/documentation-preferences-profiles-text.html) or [`terminal`](https://support.apple.com/guide/terminal/change-profiles-text-settings-trmltxt/mac) for macOS instructions. Omit the preset to use the saved choice. Printing a template leaves the terminal configuration unchanged.
 
 ## Slash Commands Reference
 
@@ -182,6 +215,7 @@ Design-first workflow (`/plan-mode` toggle, or automatic entry on complex tasks 
 | `/cvm [off\|intercept\|warn\|all]` | Set live CVM interception notice verbosity on the main screen |
 | `/debug [prompt\|cache\|mcp]` · `/mcp` · `/verbose` | Inspect prompt/cache/MCP diagnostics or toggle verbose tool output |
 | `/rollback` · `/undo` | Restore a Git checkpoint or undo the last file modification |
+| `/font [preset\|host]` · `/tui language en\|zh\|auto` | Choose a font preset, view terminal setup or change the home language |
 | `/cockpit` · `/theme [name\|list]` · `/vim` · `/scroll` · `/update` | Toggle Cockpit, switch color theme, toggle vim mode, scroll history, or update via npm |
 
 </details>

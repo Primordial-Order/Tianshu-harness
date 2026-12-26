@@ -437,7 +437,7 @@ export function isLongRunner(command: string): boolean {
  * 语义必须与 spawn 之后的 onAbort 一致：abort 是用户行为，不是失败——`isError: false`，也不抛。
  */
 function abortedBeforeSpawn(rawCommand: string): BashExecResult {
-  return { content: '命令被用户中止。', uiContent: '⏹ aborted', isError: false, command: rawCommand }
+  return { content: '命令被用户中止。', uiContent: '⏹ aborted', commandState: 'cancelled', isError: false, command: rawCommand }
 }
 
 async function executeBashOnce(params: ToolCallParams): Promise<BashExecResult> {
@@ -787,6 +787,28 @@ async function executeBashOnce(params: ToolCallParams): Promise<BashExecResult> 
       if (sandboxDenial) modelBody = buildSandboxDenialHint(sandboxDenial) + '\n\n' + modelBody
       if (mirrorHint) modelBody = mirrorHint + '\n\n' + modelBody
 
+      // The receipt must be identical for inline, persisted and artifact-backed output.
+      const withOutput = (baseContent: string, rawPath: string | undefined): BashExecResult => {
+        const prefix = shellFallbackNote + (rereadWarn ? rereadWarn + '\n' : '')
+        return {
+          content: prefix ? prefix + baseContent : baseContent,
+          uiContent: buildUiOutput(filtered, meta),
+          displayOutput: persistedRaw,
+          displayOutputTruncated: rawSpool.capped,
+          rawPath,
+          isError,
+          errorClass,
+          errorKind: toErrorKind(errorClass),
+          lossiness: (stdoutTruncated || stderrTruncated) ? 'truncated' : 'lossless',
+          rawBytes: totalRawBytes,
+          rawLines: totalRawLines,
+          exitCode,
+          command: rawCommand,
+          sandboxDenial,
+          verification,
+        }
+      }
+
       // Use ArtifactStore if available (preferred); otherwise fall back to output-store.
       // Skip persistRawOutput in artifact mode — ArtifactStore owns raw persistence,
       // so we don't double-write to output-store/.
@@ -804,24 +826,7 @@ async function executeBashOnce(params: ToolCallParams): Promise<BashExecResult> 
           debugLog(`[artifact-skip] tool=bash cmd=${rawCommand.slice(0, 60)} raw=${raw.length} threshold=${artifactThreshold}`)
           const rawPath = await persistRawSafe()
           const baseContent = buildModelOutput(modelBody, { ...meta, rawPath })
-          const prefix = shellFallbackNote + (rereadWarn ? rereadWarn + '\n' : '')
-          return {
-            content: prefix ? prefix + baseContent : baseContent,
-            uiContent: buildUiOutput(filtered, meta),
-            displayOutput: persistedRaw,
-            displayOutputTruncated: rawSpool.capped,
-            rawPath,
-            isError,
-            errorClass,
-            errorKind: toErrorKind(errorClass),
-            lossiness: (stdoutTruncated || stderrTruncated) ? 'truncated' as const : 'lossless' as const,
-            rawBytes: totalRawBytes,
-            rawLines: totalRawLines,
-            exitCode,
-            command: rawCommand,
-            sandboxDenial,
-          verification,
-          }
+          return withOutput(baseContent, rawPath)
         }
 
         debugLog(`[artifact-wrap] tool=bash cmd=${rawCommand.slice(0, 60)} raw=${raw.length} threshold=${artifactThreshold}`)
@@ -843,46 +848,12 @@ async function executeBashOnce(params: ToolCallParams): Promise<BashExecResult> 
           ? `[${rawCommand}] exit=0 (${lineCount} lines) — success output folded, full output recoverable below`
           : buildModelOutput(modelBody, meta)
         const baseContent = `${modelOutput}\n\nUse read_section(artifactId="${artifactId}", section="L1-L500") to load full output if the head/tail above is not enough.\n[artifact:${artifactId}]`
-        const prefix = shellFallbackNote + (rereadWarn ? rereadWarn + '\n' : '')
-        return {
-          content: prefix ? prefix + baseContent : baseContent,
-          uiContent: buildUiOutput(filtered, meta),
-          displayOutput: persistedRaw,
-          displayOutputTruncated: rawSpool.capped,
-          rawPath: artifact?.rawPath,
-          isError,
-          errorClass,
-          errorKind: toErrorKind(errorClass),
-          lossiness: (stdoutTruncated || stderrTruncated) ? 'truncated' as const : 'lossless' as const,
-          rawBytes: totalRawBytes,
-          rawLines: totalRawLines,
-          exitCode,
-          command: rawCommand,
-          sandboxDenial,
-          verification,
-        }
+        return withOutput(baseContent, artifact?.rawPath)
       }
 
       const rawPath = await persistRawSafe()
       const baseContent = buildModelOutput(modelBody, { ...meta, rawPath })
-      const prefix = shellFallbackNote + (rereadWarn ? rereadWarn + '\n' : '')
-      return {
-        content: prefix ? prefix + baseContent : baseContent,
-        uiContent: buildUiOutput(filtered, meta),
-        displayOutput: persistedRaw,
-        displayOutputTruncated: rawSpool.capped,
-        rawPath,
-        isError,
-        errorClass,
-        errorKind: toErrorKind(errorClass),
-        lossiness: (stdoutTruncated || stderrTruncated) ? 'truncated' as const : 'lossless' as const,
-        rawBytes: totalRawBytes,
-        rawLines: totalRawLines,
-        exitCode,
-        command: rawCommand,
-        sandboxDenial,
-        verification,
-      }
+      return withOutput(baseContent, rawPath)
     }
 
     let settled = false
@@ -943,6 +914,7 @@ async function executeBashOnce(params: ToolCallParams): Promise<BashExecResult> 
       resolve({
         content: raw ? `[aborted] 命令被用户中止，部分输出:\n${raw.slice(-2000)}` : '命令被用户中止。',
         uiContent: '⏹ aborted',
+        commandState: 'cancelled',
         isError: false,
       })
     }
@@ -994,6 +966,7 @@ async function executeBashOnce(params: ToolCallParams): Promise<BashExecResult> 
           resolve({
             content: executionYieldMessage(idleMs, watchMs, finalStdout + (finalStderr ? `\n${finalStderr}` : '')),
             uiContent: '⏸ yielded',
+            commandState: 'yielded',
             // 被护栏终止 = 这次调用没有正常完成：与执行前让出（isError: true）同源。
             // onAbort 的 isError: false 是"用户自己中止"的语义，不适用于此。
             isError: true,

@@ -137,25 +137,24 @@ function toolObject(toolName: string, input?: Record<string, unknown>, rawPath?:
   return line
 }
 
-function toolHeader(toolName: string, object: string, glyph: string, status: string, elapsedMs: number | undefined, theme: RivetTheme, columns?: number, depth = 0, linkPath?: string): string {
+function toolHeader(toolName: string, object: string, glyph: string, status: string, elapsedMs: number | undefined, theme: RivetTheme, columns?: number, depth = 0, linkPath?: string, compact = false): string {
   let prefix = `${'  '.repeat(depth)}${glyph} ${toolTitleHead(toolName)}`
   const statusText = `${status}${elapsedMs === undefined ? '' : ` ${formatElapsed(elapsedMs)}`}`
   const width = columns === undefined ? Number.POSITIVE_INFINITY : Math.max(0, columns - 1)
-  // 窄屏已有成功对勾，优先保留目标。失败、等待和运行中仍始终显示状态。
-  const suffix = status === '完成' && displayWidth(prefix + '  ' + object + ' · ' + statusText, WIDE) > width
-    ? '' : `${displayWidth(prefix + ' · ' + statusText, WIDE) > width ? ' ' : ' · '}${statusText}`
+  // A success glyph is enough in a compact row. Keep explicit errors and waits.
+  const condensed = status === '完成' && (compact || displayWidth(prefix + '  ' + object + ' · ' + statusText, WIDE) > width)
+  const suffix = condensed ? (compact && elapsedMs !== undefined && elapsedMs >= 1000 ? ' · ' + formatElapsed(elapsedMs) : '') : `${displayWidth(prefix + ' · ' + statusText, WIDE) > width ? ' ' : ' · '}${statusText}`
   const prefixBudget = Math.max(0, width - displayWidth(suffix, WIDE))
   const ellW = displayWidth('…', WIDE)
   if (displayWidth(prefix, WIDE) > prefixBudget) prefix = `${truncateToDisplayWidth(prefix, Math.max(0, prefixBudget - ellW), WIDE)}${prefixBudget >= ellW ? '…' : ''}`
   const budget = Math.max(0, width - displayWidth(prefix + suffix, WIDE) - 2)
   if (linkPath && displayWidth(object, WIDE) > budget && ['read', 'write'].includes(getToolFamily(toolName).family)) {
-    const file = basenamePortable(object)
-    if (file && file !== object) object = displayWidth('…/' + file, WIDE) <= budget ? '…/' + file : file
+    object = fitToolPath(object, budget)
   }
   const clipped = displayWidth(object, WIDE) > budget ? `${truncateToDisplayWidth(object, Math.max(0, budget - ellW), WIDE)}${budget >= ellW ? '…' : ''}` : object
   const statusColor = status === '失败' ? theme.error : status === '等待回答' ? theme.warning : status === '运行中' ? theme.muted : theme.success
   const label = color(clipped, theme.muted)
-  return `${color(prefix, theme.toolColor(toolName), { bold: true })}${clipped ? `  ${linkPath ? fileLink(label, linkPath) : label}` : ''}${color(suffix, statusColor)}`
+  return `${color(prefix, theme.toolColor(toolName), { bold: true })}${clipped ? `  ${linkPath ? fileLink(label, linkPath) : label}` : ''}${suffix ? color(suffix, statusColor) : ''}`
 }
 
 /**
@@ -168,6 +167,18 @@ export function formatToolCard(input: FormatToolCardInput, theme: RivetTheme): s
   return rows.map(row => displayWidth(row, WIDE) > width
     ? `${truncateToDisplayWidth(row, Math.max(0, width - displayWidth('…', WIDE)), WIDE)}${width >= displayWidth('…', WIDE) ? '…' : ''}`
     : row)
+}
+
+/** Retain the root and filename. Do not turn an external path into a local basename. */
+function fitToolPath(path: string, budget: number): string {
+  if (displayWidth(path, WIDE) <= budget) return path
+  const file = basenamePortable(path)
+  const end = (path === file ? '' : '…/') + file
+  const left = budget - displayWidth(end, WIDE)
+  if (left > 0) return truncateToDisplayWidth(path, left, WIDE) + end
+  const dots = displayWidth('…', WIDE)
+  const root = /^(?:[A-Za-z]:[/\\]|[/\\]{1,2}|\.\.[/\\])/.exec(path)?.[0] ?? ''
+  return root + truncateToDisplayWidth(file, Math.max(0, budget - displayWidth(root, WIDE) - dots), WIDE) + '…'
 }
 
 function detailLayout(columns: number | undefined, expandHint: string) {
@@ -260,7 +271,8 @@ function formatToolCardRows(input: FormatToolCardInput, theme: RivetTheme): stri
   const object = toolObject(toolName, toolInput, rawPath, expanded ? undefined : input.cwd)
   // 详情页自行软换行；在这里裁剪会永久丢掉长命令的尾部。
   const columns = expanded && toolInput && !input.showParameters ? undefined : input.columns
-  const header = toolHeader(toolName, object, bulletGlyph, status, elapsedMs, theme, columns, depth, linkPath)
+  const concise = compact && ['read', 'find', 'run'].includes(family.family)
+  const header = toolHeader(toolName, object, bulletGlyph, status, elapsedMs, theme, columns, depth, linkPath, concise)
   const rawPathInTitle = rawPath !== undefined && header.replace(ANSI_SEQ_RE, '').includes(rawPath)
 
   const lines: string[] = [header]
@@ -314,6 +326,19 @@ function formatToolCardRows(input: FormatToolCardInput, theme: RivetTheme): stri
   if (family.family === 'write' && isDiffContent(trimmed)) {
     const stats = computeDiffStats(trimmed)
     const changeCount = stats.adds + stats.dels
+    if (compact && changeCount && object && (trimmed.match(/^\+\+\+ /gm)?.length ?? 0) <= 1) {
+      const limit = (input.columns ?? 80) < 66 ? 2 : 4
+      const prefix = indent + (useAscii ? '* ' : '◆ ') + '已修改  '
+      const suffix = `  +${stats.adds} −${stats.dels}`
+      const budget = Math.max(0, (input.columns ?? 80) - displayWidth(prefix + suffix, WIDE) - 1)
+      const path = fitToolPath(object, budget)
+      const changes = formatDiff({ content: trimmed, maxLines: limit, changesOnly: true }, theme)
+      const label = color(path, theme.muted)
+      const title = color(prefix, theme.secondary) + (linkPath ? fileLink(label, linkPath) : label) + color(suffix, theme.secondary)
+      const rows = [title, ...changes.map(line => indent + '   ' + line)]
+      if (changeCount > limit) rows.push(indent + '   ' + color(compactTruncationHint(changeCount - limit, input, indent + '   '), theme.secondary))
+      return rows
+    }
     if (changeCount <= 10 || expanded) {
       const diffLines = formatDiff({
         content: trimmed,

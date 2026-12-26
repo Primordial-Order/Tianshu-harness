@@ -224,6 +224,14 @@ export class InputHandler {
   private pasteHandlers = new Set<(text: string) => void>()
   /** CPR（cursor position report）处理器：终端对 DSR `\x1B[6n` 的响应
    *  `\x1B[{row};{col}R` 不是按键，单独走这个通道（LiveEngine 自愈用）。 */
+  private focusHandlers = new Set<(focused: boolean) => void>()
+  private deliveryLength = 0
+  /** Confirmation must be its own input delivery, never one byte in a pasted sequence. */
+  isSingleKey(key: KeyPress): boolean { return key.raw.length > 0 && key.raw.length === this.deliveryLength }
+  onFocus(handler: (focused: boolean) => void): () => void {
+    this.focusHandlers.add(handler)
+    return () => { this.focusHandlers.delete(handler) }
+  }
   private cprHandlers = new Set<(row: number, col: number) => void>()
   private mouseHandlers = new Set<(event: MousePress) => void>()
   private suspended = false
@@ -253,6 +261,8 @@ export class InputHandler {
    */
   private inputBuffer = ''
 
+  private readonly receive = (data: string): void => this.handleData(data)
+
   constructor(options: InputHandlerOptions) {
     this.stdin = options.stdin
     this.mode = options.mode ?? 'input'
@@ -264,7 +274,7 @@ export class InputHandler {
     }
     this.stdin.resume()
     this.stdin.setEncoding('utf8')
-    this.stdin.on('data', (data: string) => this.handleData(data))
+    this.stdin.on('data', this.receive)
   }
 
   /** 注册按键处理器。返回取消注册的函数。 */
@@ -352,7 +362,7 @@ export class InputHandler {
     }
     this.pendingData = ''
     this.inputBuffer = ''
-    this.stdin.removeAllListeners('data')
+    this.stdin.off?.('data', this.receive)
     // WSL: 若 stdin 不是 TTY，setRawMode 会抛错
     if (this.stdin.isTTY) {
       try { this.stdin.setRawMode(false) } catch { /* best-effort */ }
@@ -360,6 +370,7 @@ export class InputHandler {
     this.stdin.pause()
     this.handlers.clear()
     this.pasteHandlers.clear()
+    this.focusHandlers.clear()
     this.cprHandlers.clear()
     this.kittyFlagsHandlers.clear()
   }
@@ -384,6 +395,7 @@ export class InputHandler {
       }
     }
 
+    this.deliveryLength = this.inputBuffer.length + data.length
     this.inputBuffer += data
 
     // 新字节到达 → 取消待定的 lone-ESC 超时（后续序列接管解析）
@@ -553,6 +565,17 @@ export class InputHandler {
     // ESC 序列
     if (data.startsWith('\x1B')) {
       if (data.length === 1) return { key: null, consumed: 0 }
+      // An OSC 11 response can arrive after startup's probe timed out or
+      // straddle the handoff to the composer. Consume only that report.
+      const prefix = '\x1b]11;rgb:'
+      if (prefix.startsWith(data)) return { key: null, consumed: 0 }
+      if (data.startsWith(prefix)) {
+        const report = /^\x1b\]11;rgb:[\da-f]{1,4}\/[\da-f]{1,4}\/[\da-f]{1,4}(?:\x07|\x1b\\)/i.exec(data)
+        if (report) return { key: null, consumed: report[0].length }
+        if (data.length < 26 && /^[a-f\d/]*\x1b?$/i.test(data.slice(prefix.length))) return { key: null, consumed: 0 }
+      }
+
+
 
       // Kitty keyboard protocol 查询回包 `\x1B[?<flags>u`：不是按键——
       // 路由给 kittyFlagsHandlers（key=null + consumed>0，消费后继续解析）。
@@ -577,6 +600,10 @@ export class InputHandler {
       const csiMatch = data.match(/^\x1B\[[0-9;]*[A-Za-z~]/)
       if (csiMatch) {
         const seq = csiMatch[0]
+        if (seq === '\x1b[I' || seq === '\x1b[O') {
+          for (const handler of this.focusHandlers) handler(seq === '\x1b[I')
+          return { key: null, consumed: seq.length }
+        }
         // CPR（DSR 响应 `\x1B[{row};{col}R`）：不是按键——路由给 cprHandlers，
         // key=null + consumed>0 让 dispatchKeys 消费后继续解析后续输入。
         const cprMatch = seq.match(/^\x1B\[(\d+);(\d+)R$/)

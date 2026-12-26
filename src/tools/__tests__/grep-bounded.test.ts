@@ -53,6 +53,7 @@ describe('GREP_TOOL bounded fallback (P0)', () => {
         cwd: root,
       })
       assert.ok(!res.isError, res.content)
+      assert.equal(res.searchOutcome, 'incomplete')
       assert.ok(res.content.includes('不完整'), `must flag incompleteness: ${res.content.slice(0, 200)}`)
       assert.ok(
         !res.content.includes(GREP_EMPTY_RESULT),

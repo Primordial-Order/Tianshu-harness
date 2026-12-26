@@ -14,6 +14,8 @@
  */
 import { color } from './engine/ansi.js'
 import { getTheme } from './theme.js'
+import type { FrontendPreferences } from './frontend-preferences.js'
+import { homeLanguage } from './font-presets.js'
 import { getGreetingConfig, loadConfig } from '../config/manager.js'
 import { generateGreetingLlm, pickGreetingTemplate, type GreetingVoice } from '../api/greeting.js'
 
@@ -24,6 +26,13 @@ export const GREETING_SETTLE_MS = 1_200
 function greetingEnvDisabled(): boolean {
   const v = process.env.RIVET_WELCOME_GREETING
   return v === 'off' || v === '0'
+}
+
+/** Compact startup stays quiet. Keep the legacy, Chinese-only greeting opt-in. */
+export function showWelcomeGreeting(prefs: FrontendPreferences, env = process.env): boolean {
+  const value = env.RIVET_WELCOME_GREETING
+  if (value === '0' || value === 'off' || homeLanguage(prefs.homeLanguage) === 'en') return false
+  return value === '1' || value === 'on'
 }
 
 export interface WelcomeGreetingDeps {

@@ -11,7 +11,7 @@ import { ConversationViewport, viewportPlainText } from '../conversation-viewpor
 const flush = () => new Promise<void>(resolve => setImmediate(resolve))
 
 for (const cols of [40, 80, 120]) {
-  test(`${cols}×30：原生回滚下环境固定于输入边框、状态行常驻、跨轮不漂移`, async t => {
+  test(`${cols}×30：原生回滚下环境与权限共用底栏、输入区跨轮不漂移`, async t => {
     const { app, out } = makeApp({ cols, rows: 30, modelName: 'deepseek-v4-flash' })
     t.after(() => app.dispose())
     const cwd = '/project/revit'
@@ -31,16 +31,21 @@ for (const cols of [40, 80, 120]) {
       const texts = frame.map(row => plain(row.text))
       const composer = frame.findIndex(row => row.region === 'composer')
       const status = frame.findIndex(row => row.region === 'mode')
-      // 环境（星域/分支/cwd）固定于输入边框，状态行紧随其上——两者都在固定 chrome 区。
-      assert.ok(status >= frame.length - reservedTail && status < composer, JSON.stringify(texts))
+      // 输入区内部只显示草稿，工作区和权限保留在下方独立的一行内。
+      assert.ok(status === frame.length - 1 && status > composer && status >= frame.length - reservedTail, JSON.stringify(texts))
       assert.ok(composer >= frame.length - reservedTail, JSON.stringify(texts))
-      assert.ok(texts[composer]?.includes('启明'), JSON.stringify(texts))
-      // 窄屏（<60 列）状态行对模型名 slice(0,12)，谓词取前缀。
+      assert.match(texts[composer]!, /^─+$/)
+      assert.equal(texts[status - 1], texts[composer])
+      assert.ok(texts[status]?.includes('启明'), JSON.stringify(texts))
+      // 窄屏允许模型名缩写。
       assert.equal(texts.filter(row => row.includes(cols >= 60 ? 'deepseek-v4-flash' : 'deepseek-v4')).length, 1)
       assert.equal(texts.filter(row => row.includes('启明')).length, 1)
       assert.equal(texts.filter(row => row.includes('工作区：')).length, 0)
-      if (cols >= 60) {
-        assert.ok(texts[composer]?.includes(cwd), JSON.stringify(texts))
+      if (cols >= 60 && cols < 100 && texts[status]?.includes('Esc 停止')) {
+        assert.match(texts[status]!, /Esc 停止.*Enter 排队.*Alt\+Enter 插队/)
+        assert.ok(texts[status]?.includes('启明'), 'hide the path before the active domain')
+      } else if (cols >= 60) {
+        assert.ok(texts[status]?.includes(cwd), JSON.stringify(texts))
         assert.equal(texts.filter(row => row.includes(cwd)).length, 1)
       }
       assert.ok(frame.every(row => displayWidth(row.text) < cols))
@@ -198,7 +203,7 @@ test('resize after menu expansion recomputes the bounded live region and editabl
     assert.ok(caret >= frame.length - 4 && caret >= composer, 'the caret must stay at the new window bottom')
     assert.ok(bottom >= frame.length - 2, 'the composer must be followed only by its optional footer')
     const mode = frame.findIndex(line => line.region === 'mode')
-    if (mode >= 0) assert.ok(mode < composer && mode >= frame.length - 7)
+    if (mode >= 0) assert.equal(mode, frame.length - 1, 'the compact footer stays below the caret')
     assert.ok(frame.every(line => displayWidth(line.text) < columns), 'resizing must also use the new width')
   }
 })

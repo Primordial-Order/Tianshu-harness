@@ -13,6 +13,9 @@ export function normalizeReadingText(text: string): string {
   return text.split(/(\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\))/).map(part => part.startsWith('\x1b]8;') ? part : enforceTextContract(part)).join('').replace(/\t/g, '    ')
 }
 
+const noLineStart = /^[，。、；：？！）》」』】〕〉…％”’]/u
+const noLineEnd = /^[（《「『【〔〈“‘]/u
+
 /** Keep styles, links and graphemes intact when prose wraps. */
 export function wrapReadingText(text: string, width: number, continuation = '', options: WrapReadingTextOptions = {}): string[] {
   const rows: string[] = [], wide = { ambiguousAsWide: ambiguousWideEnabled() }
@@ -42,12 +45,18 @@ export function wrapReadingText(text: string, width: number, continuation = '', 
   }
   const append = (atom: Atom) => {
     while (cells + atom.cells > width && pending.some(part => part.cells > 0)) {
-      let boundary = 0
-      for (let i = 0; i < pending.length; i++) {
-        const part = pending[i]!
-        // 文件名与英文单词留作整体；目录分隔符、空格与宽字符允许断行。
-        if (!part.control && (/[\s/\\]/.test(part.text) || part.cells >= 2)) boundary = i + 1
+      let boundary = 0, previous = -1
+      for (let i = 0; i <= pending.length; i++) {
+        const next = pending[i] ?? atom
+        if (next.control || !next.cells) continue
+        if (previous >= 0) {
+          const part = pending[previous]!
+          const breakable = /[\s/\\]/.test(part.text) || part.cells >= 2 || noLineEnd.test(next.text)
+          if (breakable && !noLineEnd.test(part.text) && !noLineStart.test(next.text)) boundary = previous + 1
+        }
+        previous = i
       }
+      // Fall back to the full row when the pair cannot fit even on its own.
       emit(boundary || pending.length, true)
     }
     pending.push(atom); cells += atom.cells

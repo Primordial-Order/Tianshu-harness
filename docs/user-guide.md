@@ -69,6 +69,7 @@ tianshu --goal "修复所有类型错误" --budget 50   # 无头目标自主模�
 | `--terminal-mode <auto\|captured-pty\|native>` | 终端界面模式（受限/远控终端可用 `captured-pty` 纯文本行式界面） |
 | `--screen-reader` | 读屏模式（动态段整体不渲染、周期重绘停转） |
 | `--skip-welcome` | 跳过欢迎屏 |
+| `--font-config <host> [preset]` | 打印指定终端的字体配置示例 |
 | `--stream-events <path>` | 把本次 run 镜像为 NDJSON `SessionEvent` 写入文件（TUI 与 `-p`/`--goal` 均支持；无头下与 `--stream-json` 同源、同一份脱敏口径。事件按行追加，可 `tail -f` / `jq` 消费；run 期间实时增长） |
 
 子命令：`tianshu config`（查看配置命令帮助；交互式 Provider 配置使用 TUI `/connect`）、`tianshu provider`（Provider 与模型管理：`add | list | models | probe | remove`）、`tianshu skills`（技能管理：`list | inspect | add | mode | update | remove | doctor | draft | drafts | approve | reject | generate`）、`tianshu serve`（启动 sidecar HTTP/SSE）、`tianshu sessions`（列会话）、`tianshu logs`（日志落点）、`tianshu browser status` / `tianshu browser install [--no-mirror]`（`browser_debug` 所需 chromium 的体检与一键安装，默认走国内镜像）、`tianshu web`（命令行搜索与抓取：`search | fetch | status`）。
@@ -554,21 +555,54 @@ tianshu --terminal-mode captured-pty
 
 | 能力 | 说明 · 快捷键 |
 |------|--------------|
-| **GlanceBar 状态栏** | 输入框上方单行实时显示：星域 glyph · git 分支 · 模型 · 推理强度 · 缓存命中率 · CVM 拦截计数（`⛨ N`，本会话累计；`RIVET_CVM_VECTOR=off` 时不显示） · 上下文占比 · 本轮 cost · 耗时 · turn 计数 · todo 徽章。一屏掌握会话健康度。 |
+| **运行状态** | 底部显示当前星域、模型和权限。忙时显示正在执行的操作、等待或重试状态。上下文接近上限时会提醒，缓存和用量可用 `/metrics` 查看。 |
 | **CVM 拦截提示** | CVM 判定需要干预时，在主屏输出一行可见记录（如 `⛨ CVM 拦截：验证债务（CV1） — 已注入纠偏`）。按严重度分级：拦截 / 警告 / 提示；同一类型 8 秒窗口内自动合并为 `×N` 一条。`/cvm [off\|intercept\|warn\|all]` 切换级别（config 键 `ui.cvmNotices`，缺省 `intercept`）。**影子模式（默认）下只记录不注入**，文案会如实标注。 |
-| **流式中打断（Steer）** | agent 还在跑时直接打字，回车即可注入。输入按 `now / next / later` 三档优先级排队，在工具结果或回合边界 drain 给 AgentLoop——不必等它说完。`halt` 类意图自动升到 `now`。 |
+| **运行中补充要求** | 单行模式下按 `Enter` 排队，输入框为空时按 `↑` 取回最近一条待处理消息。需要尽早调整方向时用 `Alt+Enter` 或 `/steer <内容>`，智能体在可接收的工具或回合边界读取。 |
 | **消息排队（/queue）** | `/queue <text>` 显式排队：agent busy 时攒下整条消息，settle 后自动投递；Esc 中断后排队内容回填输入框不丢失。输入区实时显示后台任务条与 await 等待区。 |
 | **终端内联图片** | kitty / iTerm2 图形协议在终端里直接渲染图片（工具产物、截图验证结果）。默认自动检测协议，`RIVET_IMAGES=0` 关闭、`kitty`/`iterm2` 强制指定。 |
 | **@mention 补全** | 输入 `@file:` / `@folder:` / `@symbol:` 触发路径补全（走 `git ls-files`，支持带空格的 `@file:"a b.ts"` 引用形）。直接粘贴图片自动转 base64 内联（macOS/Linux/Windows 三级降级）。 |
 | **倒带 Rewind** | 双击 `ESC`（间隔 <400ms）打开消息历史，选任一过往用户消息倒带到该点；可选「仅对话 / 仅代码改动 / 两者」三种恢复粒度，代码动作附带精确的文件影响预览。详见本文「Rewind（倒带回退）」。 |
 | **命令面板** | `Ctrl+P` 打开，模糊搜索所有 slash 命令与 surface 动作（开关侧栏、切主题、进 Cockpit 等），↑/↓ 选中、Enter 执行，再按 `Ctrl+P` 关闭。原 `Ctrl+Esc` 在 Windows 被系统「开始菜单」抢占、在传统转义序列下与 Esc 同码不可区分，已换绑。 |
 | **Cockpit 驾驶舱** | `Ctrl+P` → 选 Cockpit，或 `/cockpit <panel>` 进入。8 面板全屏视图：summary / trace / verify / context / safety / model / mcp / advisory，←/→/Tab 切换聚焦，实时展示 doom-loop 等级、验证交付状态、缓存与投机预读统计、MCP 连接、advisory 提醒等。面板文案中英双语，默认中文，`RIVET_LANG=en` 切英文。 |
-| **多智能体面板** | `/tasks` 打开全屏 worker 详情（融合 live 视图 + JSONL 转录，含 Contract/Activity/Result/Transcript 分段与诚实标签）；宽终端（≥100 列）下 `Ctrl+]` 切出右侧抽屉，实时展示舰队树、团队波次 DAG、todo、token 仪表。 |
-| **主题与无障碍** | `/theme [name|list]` 切换色彩主题；`auto` 主题用 OSC 11 探测终端背景色自动适配明暗。truecolor / 256 色 / 16 色三轨自动降级。`/vim` 切换 vim 键绑定；`ui.reducedMotion: true` 把 spinner 与徽章动画静态化（无障碍）。读屏用户用 `--screen-reader`（或 `ui.screenReader: true`）：动态段整体不渲染、周期重绘停转，活动的开始与等待批准改为静态行播报——`reducedMotion` 只冻结字形，救不了每 120ms 被复读一遍。 |
-| **欢迎页「定盘星」** | 立体 TIANSHU 字标 + 使命行星光扫过 + 进入提示区（交接提醒 / 缓存提示）。`RIVET_WELCOME_LOGO=pixel` 切点阵字标（窄屏 <58 列自动降档），`RIVET_WELCOME_ANIM=0` 关扫光，`--skip-welcome` 跳过整页。 |
+| **任务面板** | `/tasks` 汇集主任务、子代理和后台命令。待审批、受阻和失败的项目排在运行中与已结束的项目之前。任务重排时，当前选择仍指向原任务。宽终端可用 `Ctrl+]` 打开右侧抽屉。 |
+| **主题与无障碍** | `/theme` 预览并切换配色，支持真彩、256 色和 16 色。设置 `NO_COLOR=1` 可关闭颜色。`/vim` 切换 Vim 键绑定。`ui.reducedMotion` 可冻结动画。读屏用户用 `--screen-reader` 或设置 `ui.screenReader`，活动和等待审批会通过静态行提示。 |
+| **欢迎页** | 默认展示简短的工作区信息。首次使用有引导，恢复会话只显示续接摘要。 |
 | **diff 行内高亮** | 行内 word-level 粒度差异标色，长行改动一眼定位实际变化。 |
 
+**阅读工具结果**　`/tui auto` 默认使用终端原生回滚。空闲时可切换到 `/tui fullscreen`，用 `/tui classic` 返回。连续阅读与搜索每组最多 16 次。读不到的文件、异常退出、审批决定和修改会单独显示。`退出 0` 只表示进程正常结束，验收范围看本轮小结。`定向验证通过` 仅覆盖指定目标。
+
+**回看与定位**　用 `/pager` 打开历史。按 `!` 定位最近需要关注的记录，`[` 和 `]` 跨段，`Enter` 展开或收起，`/` 搜索。离开搜索后按 `G` 回到最新，`Esc` 返回对话。若显示「仅摘要」，当前记录没有可用的完整输出。
+
+**工具审批**　若已有草稿，按 `Tab` 进入审批。补全或选区占用 Tab 时用 `F9`。核对命令、目标和授权目录，按 `v` 看详情，`e` 编辑 JSON，`Ctrl+E` 解释风险。在审批面板用方向键或 `y` 选择，单独按 `Enter` 确认。仅在提供记住目录的选项时可用 `r` 选择该项。`Esc` 或 `n` 拒绝。编辑后须重新确认，隐藏值占位符不能作为新参数提交。
+
+### 欢迎屏、主题和字体
+
+新会话显示当前模型、审批方式和工作目录。第一次打开时，方向键预览配色，`L` 切换中英文，`F` 切换字体建议。按 `Enter` 保存，`Esc` 放弃预览并使用默认值。已有配置的用户可以直接用下列命令。
+
+| 想做什么 | 操作 |
+|---|---|
+| 切换主题 | `/theme` 或 `F5` 打开预览。`Enter` 仅切换本会话，`s` 保存为默认值。`/theme auto` 回到自动模式，`/theme cobalt` 可选回钴蓝。 |
+| 固定深浅色 | `/theme tianshu-dark` 或 `/theme tianshu-light`。未设置主题时，天枢先读 `COLORFGBG`，再尝试 OSC 11 查询。终端没有响应时按深色处理。已有主题和自定义主题继续生效。 |
+| 切换首页语言 | `/tui language zh` 或 `/tui language en`。`/tui language auto` 跟随 `RIVET_LANG`，缺省为中文。此项控制欢迎屏、外观预览、`/connect` 连接向导和输入提示，不改变模型的回复语言。 |
+| 调整欢迎屏 | 打开 `/settings` →「外观与终端」→「欢迎页」，用 ↑↓ 预览。按 `Enter` 选中，再按 `Ctrl+S` 保存，下次启动新会话时生效。`Esc` 取消预览。 |
+| 恢复与跳过 | 恢复会话只显示一行摘要。`--skip-welcome` 跳过欢迎屏。中文新会话可用 `RIVET_WELCOME_GREETING=1` 开启额外问候，可能调用已配置的问候模型。 |
+| 检查字体 | `/font` 显示当前终端中的中英文和代码样张。两侧竖线应对齐。`/font system` 使用系统等宽建议，`/font sarasa` 推荐 [Sarasa Fixed SC](https://github.com/be5invis/Sarasa-Gothic)，`/font jetbrains` 推荐 JetBrains Mono 搭配 Sarasa Fixed SC。 |
+
+默认欢迎页（`full`）在宽屏上显示 TIANSHU 浮雕字标和双栏工作区信息。也可选择三行紧凑字标（`compact`）、天枢字标（`hanzi`）、北斗星图（`dipper`）、小航天员（`pilot`）或项目面板（`workspace`）。只想试一次，可在 macOS 或 Linux 终端中运行 `RIVET_WELCOME_LOGO=dipper tianshu --new`。临时设置优先，不改写偏好。窗口放不下所选图案时会简化排版，优先显示审批状态和工作目录。
+
+在默认布局下，两条横线之间是输入区。按 `Ctrl+J` 换行，续行与首行正文对齐。发送第一条消息后，空白输入区只显示 `❯` 和光标。下方状态栏会根据编辑、运行或等待输入的状态切换快捷键，窗口较窄时会收起较长的项目路径。
+
+字形和字号由终端控制。天枢只保存个人偏好，不安装字体，也不会改写终端配置。先确认目标字体已安装。打开 `/font vscode` 查看设置，或在系统终端运行以下命令，获取可复制的配置片段。
+
+```sh
+tianshu --font-config vscode sarasa
+```
+
+将输出合并到 [VS Code 终端设置](https://code.visualstudio.com/docs/terminal/appearance)中，保留其他字段。将 `vscode` 换成 `windows` 可查看 [Windows Terminal](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/profile-appearance) 的配置文件片段，`wezterm` 输出 [WezTerm](https://wezterm.org/config/lua/wezterm/font_with_fallback.html) 的 Lua 示例。`iterm2` 和 `terminal` 分别给出 [iTerm2](https://iterm2.com/documentation-preferences-profiles-text.html) 和 [macOS 终端](https://support.apple.com/guide/terminal/change-profiles-text-settings-trmltxt/mac) 的操作路径。省略最后一个预设名时使用已保存的偏好。
+
 ### TUI 键位
+
+以下为标准键位。已有用户可能沿用旧键位，`/keybindings` 显示当前绑定。
 
 | 键位 | 作用 |
 |------|------|
@@ -578,8 +612,10 @@ tianshu --terminal-mode captured-pty
 | `Ctrl+P` | 命令面板（Ctrl+Esc 被 Windows「开始菜单」抢占，已换绑） |
 | `Ctrl+]` | 切右侧抽屉（宽终端） |
 | `Ctrl+R` | 历史搜索 overlay（仅空闲时） |
-| `Ctrl+O` | 展开/折叠最近被截断的工具结果 |
-| `Ctrl+T` | 折叠/展开推理（thinking）区 |
+| `Ctrl+O` | 打开会话历史 `/pager`。旧键位展开最近的工具结果 |
+| `Ctrl+T` | 打开 `/tasks`。旧键位查看思考详情 |
+| `Ctrl+S` | 暂存、恢复或交换草稿（含附件），也可用 `/stash`。旧键位切换输出冻结 |
+| `Ctrl+Q` | 冻结或恢复输出。旧键位用于恢复 |
 | `Ctrl+X` `r` | leader 键：`Ctrl+X` 后接 `r` 开右侧面板 |
 | `Ctrl+X` `t` | leader 键：`Ctrl+X` 后接 `t` 展开 todo 全量回看 |
 | `↑` | 输入框为空且队列有 pending 时，取回最近一条排队 steer 消息编辑 |
@@ -715,7 +751,9 @@ tianshu config set-approval auto-safe       # 持久化默认档位
 |------|------|
 | `/rollback` | 预览/恢复 git 检查点（`confirm` 执行） |
 | `/undo` | 撤销上次文件变更（预览，`confirm` 恢复） |
-| `/theme [name\|list]` | 切换色彩主题 |
+| `/theme [name\|list]` | 预览并切换色彩主题 |
+| `/font [preset\|host]` | 检查中英文排版、选择字体建议或查看终端设置 |
+| `/tui language zh\|en\|auto` | 选择首页、模型连接向导和输入提示的语言 |
 | `/vim` | 切换 vim 键绑定 |
 | `/cockpit` | 切换 Cockpit 驾驶舱面板 |
 | `/scroll` | 浏览输出历史（q / Esc 关闭） |

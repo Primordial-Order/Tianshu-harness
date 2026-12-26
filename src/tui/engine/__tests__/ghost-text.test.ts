@@ -33,7 +33,7 @@ function makeApp(cols = 80): { app: TuiApp; out: MockOut; stdin: MockIn } {
 const tick = (ms = 30) => delay(ms)
 
 test('ghost text：/effort+空格 → 输入行出现暗色 argsHint，硬件光标列不被顶位', async () => {
-  // parking 默认开启（2026-07-24 重开）：帧末硬件光标应锚在 █ 左缘（G 13）。
+  // parking 默认开启（2026-07-24 重开）：帧末硬件光标应锚在 █ 左缘（G 11）。
   const { app, out, stdin } = makeApp()
   app.start()
   out.clear()
@@ -42,8 +42,8 @@ test('ghost text：/effort+空格 → 输入行出现暗色 argsHint，硬件光
 
   const frame = out.chunks.join('')
   assert.ok(frame.includes('off|low|max'), 'ghost 参数提示应出现在输入行')
-  // caretCol = 左边框 2 + '❯ ' 2 + '/effort ' 8 = 12 → 帧末定位第 13 列（█ 左缘）
-  assert.ok(frame.includes('\x1B[13G'), `硬件光标应锚在 █ 左缘（ghost 不顶位）: ${JSON.stringify(frame.slice(-120))}`)
+  // caretCol = '❯ ' 2 + '/effort ' 8 = 10 → 帧末定位第 11 列（█ 左缘）
+  assert.ok(frame.includes('\x1B[11G'), `硬件光标应锚在 █ 左缘（ghost 不顶位）: ${JSON.stringify(frame.slice(-120))}`)
   app.dispose()
 })
 

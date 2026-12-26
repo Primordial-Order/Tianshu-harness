@@ -132,7 +132,7 @@ for (const [cols, rows] of [[120, 30], [80, 24]] as const) {
         const cache = frame.map(line => stripAnsi(line.text))
         assert.equal(cache.join('\n').split(cardText).length - 1, 1, 'restoring must show one copy of the card')
         const footer = cache.findIndex(line => line.includes('Enter 确认'))
-        const chrome = frame.findIndex(line => line.region === 'mode')
+        const chrome = frame.findIndex(line => line.region === 'composer')
         assert.ok(footer >= 0 && chrome > footer && chrome - footer <= 2, 'restored confirmation controls must join the composer without stale card padding')
       } finally { h.app.dispose() }
     })

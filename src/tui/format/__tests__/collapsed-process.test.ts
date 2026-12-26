@@ -39,6 +39,24 @@ test('multiple tool families share one process summary and one complete detail v
   }
 })
 
+test('large mixed results split on the same content budget without counting pending tools', () => {
+  const controller = new ToolGroupController()
+  controller.pushUse('read', 'read_file', { file_path: 'src/a.ts' })
+  controller.pushUse('pending', 'read_file', { file_path: 'src/b.ts' })
+  controller.attachResult('read', 'a'.repeat(256 * 1024 - 1), false)
+  assert.deepEqual(controller.stageProcessReadGroup(controller.flushGroup()!), [])
+  for (const id of ['one', 'two']) {
+    controller.pushBashUse(id, 'pwd', startMs)
+    controller.attachBashResult(id, 'x', false)
+  }
+  const ready = controller.stageProcessBashGroup(controller.flushBashGroup()!)
+  assert.equal(ready.length, 1)
+  assert.deepEqual(ready[0]?.orderedGroups?.map(segment => segment.kind), ['read-search', 'bash'])
+  assert.deepEqual(ready[0]?.bashGroups[0]?.entries.map(entry => entry.id), ['one'])
+  assert.deepEqual(controller.commitProcess()?.bashGroups[0]?.entries.map(entry => entry.id), ['two'])
+  assert.equal(controller.processSnapshot(), null)
+})
+
 test('a single existing group keeps its current presentation', () => {
   const process = processFixture()
   process.bashGroups = []

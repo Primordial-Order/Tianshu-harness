@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { rivetHome, userConfigPath } from '../config/paths.js'
+import { isFontPreset, type FontPreset, type HomeLanguage } from './font-presets.js'
 import { validateBindings } from './keybindings.js'
+import { isWelcomeStyle, type WelcomeStyle } from './welcome-styles.js'
 
 export const FRONTEND_ACTIONS = [
   'history', 'tasks', 'stash', 'freeze', 'resume', 'inputHistory', 'editor', 'lastTool', 'thinking', 'imagePaste',
@@ -15,14 +17,17 @@ export interface FrontendPreferences {
   mouse: boolean
   copyOnSelect: boolean
   bindings: Partial<Record<FrontendAction, string>>
-  welcome: 'compact' | 'full'
+  welcome: WelcomeStyle
   appearanceSetup?: 'done'
+  homeLanguage?: HomeLanguage
+  fontPreset?: FontPreset
 }
 
 // copyOnSelect 默认开：鼠标选中（输入框或全屏会话正文）松开即复制，对齐 codex 与多数终端的选中即复制。
 export const DEFAULT_FRONTEND_PREFERENCES: Readonly<FrontendPreferences> = Object.freeze({
   renderer: 'auto', keymap: 'standard', inputMode: 'single', mouse: true,
   copyOnSelect: true, bindings: Object.freeze({}), welcome: 'full',
+  homeLanguage: 'auto', fontPreset: 'system',
 })
 
 export function frontendPreferencesPath(): string {
@@ -33,17 +38,20 @@ function selectedFields(value: FrontendPreferences): FrontendPreferences {
   return {
     renderer: value.renderer, keymap: value.keymap, inputMode: value.inputMode,
     mouse: value.mouse, copyOnSelect: value.copyOnSelect,
+    homeLanguage: value.homeLanguage ?? 'auto', fontPreset: value.fontPreset ?? 'system',
     bindings: { ...value.bindings }, welcome: value.welcome, appearanceSetup: value.appearanceSetup,
   }
 }
 
 export function validateFrontendPreferences(prefs: FrontendPreferences): string[] {
   const errors: string[] = []
+  if (prefs.homeLanguage !== undefined && !['auto', 'zh', 'en'].includes(prefs.homeLanguage)) errors.push('未知首页语言')
+  if (prefs.fontPreset !== undefined && !isFontPreset(prefs.fontPreset)) errors.push('未知字体预设')
   if (prefs.appearanceSetup !== undefined && prefs.appearanceSetup !== 'done') errors.push('未知外观设置状态')
   if (!['auto', 'classic', 'fullscreen'].includes(prefs.renderer)) errors.push('未知渲染方式')
   if (!['standard', 'legacy'].includes(prefs.keymap)) errors.push('未知快捷键映射')
   if (!['single', 'multiline'].includes(prefs.inputMode)) errors.push('未知输入方式')
-  if (!['compact', 'full'].includes(prefs.welcome)) errors.push('未知欢迎页样式')
+  if (!isWelcomeStyle(prefs.welcome)) errors.push('未知欢迎页样式')
   if (typeof prefs.mouse !== 'boolean' || typeof prefs.copyOnSelect !== 'boolean') errors.push('鼠标与复制设置必须为布尔值')
   return [...errors, ...validateBindings(prefs.bindings, prefs.keymap)]
 }
@@ -57,11 +65,13 @@ export function loadFrontendPreferences(options?: { path?: string; existingConfi
     const raw: unknown = JSON.parse(readFileSync(path, 'utf8'))
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return prefs
     const value = raw as Record<string, unknown>
+    if (value.homeLanguage === 'en' || value.homeLanguage === 'zh' || value.homeLanguage === 'auto') prefs.homeLanguage = value.homeLanguage
+    if (isFontPreset(value.fontPreset)) prefs.fontPreset = value.fontPreset
     if (value.appearanceSetup === 'done') prefs.appearanceSetup = 'done'
     if (typeof value.renderer === 'string' && ['auto', 'classic', 'fullscreen'].includes(value.renderer)) prefs.renderer = value.renderer as FrontendPreferences['renderer']
     if (value.keymap === 'standard' || value.keymap === 'legacy') prefs.keymap = value.keymap
     if (value.inputMode === 'single' || value.inputMode === 'multiline') prefs.inputMode = value.inputMode
-    if (value.welcome === 'compact' || value.welcome === 'full') prefs.welcome = value.welcome
+    if (isWelcomeStyle(value.welcome)) prefs.welcome = value.welcome
     if (typeof value.mouse === 'boolean') prefs.mouse = value.mouse
     if (typeof value.copyOnSelect === 'boolean') prefs.copyOnSelect = value.copyOnSelect
     if (value.bindings && typeof value.bindings === 'object' && !Array.isArray(value.bindings)) {

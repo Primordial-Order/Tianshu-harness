@@ -20,7 +20,7 @@ import assert from 'node:assert/strict'
 import type { ReadStream, WriteStream } from 'node:tty'
 import { TuiApp } from '../app.js'
 import { MockOut, MockIn, makeApp as makeHarnessApp } from './_harness.js'
-import { captureLiveFrame } from './_capture-frame.js'
+import { captureLiveFrame, composerRule } from './_capture-frame.js'
 
 function makeApp() {
   const out = new MockOut()
@@ -282,16 +282,16 @@ test('⏳ 已排队条贴在输入框上方，不夹在 thinking 与工具卡之
   const bannerIdx = lines.findIndex(l => l.includes('已排队'))
   // 工具卡样式随主题/版本有 `- Tool` 与 `Tool | ⎿` 两种头，这里只锚定「卡存在」。
   const toolIdx = lines.findIndex(l => /(?:^|\s)-?\s*Tool\b|apply_edit|src\/a\.ts/.test(l))
-  const topIdx = lines.findIndex(l => /^[─━┄-]{3,}/.test(l))
+  const topIdx = lines.findIndex(l => composerRule.test(l))
   assert.ok(bannerIdx >= 0, `应渲染已排队条，帧: ${lines.join(' | ')}`)
   assert.ok(toolIdx >= 0, `应渲染工具卡，帧: ${lines.join(' | ')}`)
   assert.ok(topIdx >= 0, `应有输入框顶边，帧: ${lines.join(' | ')}`)
   assert.ok(bannerIdx < topIdx, '已排队条应在输入框上方')
   assert.ok(
-    lines[bannerIdx]!.includes('全权交由你负责'),
-    `预览应是 FIFO 下一条（第一条），帧: ${lines[bannerIdx]}`,
+    lines[bannerIdx]!.includes('第二条排队'),
+    `预览应和 ↑ 取回的最后一条一致，帧: ${lines[bannerIdx]}`,
   )
-  assert.ok(lines[bannerIdx]!.includes('+1'), `多条应显示 +N，帧: ${lines[bannerIdx]}`)
+  assert.ok(lines[bannerIdx]!.includes('已排队 2'), `多条应显示总数，帧: ${lines[bannerIdx]}`)
   if (toolIdx >= 0) {
     assert.ok(
       bannerIdx > toolIdx,

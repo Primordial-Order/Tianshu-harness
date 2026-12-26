@@ -36,7 +36,11 @@
  *   fallback 轨命名色自动回退纯色 bold。
  */
 
-import { homedir } from 'node:os'
+import { formatHome, tildify } from './welcome-home.js'
+import { colorizeReliefRow, deriveReliefPalette, formatReliefWelcome } from './welcome-relief.js'
+import { isWelcomeStyle } from '../welcome-styles.js'
+import type { FrontendPreferences } from '../frontend-preferences.js'
+import type { WelcomeEnvironmentInfo, WelcomeRecentSession } from '../welcome-context.js'
 import { color } from '../engine/ansi.js'
 import { displayWidth, truncateToDisplayWidth, ambiguousWideEnabled } from '../width.js'
 import { boxCharsFor } from '../box-chars.js'
@@ -44,6 +48,10 @@ import { useAsciiBorders } from '../term-caps.js'
 import type { RivetTheme, ThemeVoice } from '../theme.js'
 
 export interface FormatWelcomeInput {
+  preferences?: FrontendPreferences
+  screenReader?: boolean
+  environment?: WelcomeEnvironmentInfo
+  recentSessions?: readonly WelcomeRecentSession[]
   modelName: string
   cwd: string
   sessionId: string
@@ -51,7 +59,7 @@ export interface FormatWelcomeInput {
   columns: number
   /** Ephemeral per-session numeric id (e.g. 7281)。compact 行优先展示。 */
   numericId?: number
-  /** true=日常单行；false=用户显式选择完整欢迎；未提供时首启使用紧凑引导。 */
+  /** true=日常紧凑布局；false=用户显式选择完整欢迎；未提供时首启使用紧凑引导。 */
   compact?: boolean
   /** 终端可视高度(行)。低于 FULL_MIN_ROWS 降级 compact。 */
   rows?: number
@@ -59,18 +67,16 @@ export interface FormatWelcomeInput {
   availableRows?: number
   /** 版本号(安装根 package.json),无则不显示。 */
   version?: string | null
-  /** 权限模式(compact 行不再展示,保留入参兼容)。 */
+  /** 当前生效的审批模式。 */
   approvalMode?: string
   /** 推理 effort 档位(compact 行徽章)。 */
   reasoningEffort?: string
   /** 星域线框风格(thin/thick/dots/kimi),基准线横线与其同源。 */
   separator?: string
-  /** 字标风格:shadow=ANSI Shadow 立体字 RIVET(默认)/ pixel=点阵 TIANSHU。
+  /** 字标风格:shadow=ANSI Shadow 立体字 TIANSHU(默认)/ pixel=点阵 TIANSHU。
    *  亦可经 RIVET_WELCOME_LOGO 环境变量切换。 */
   logoStyle?: string
-  /** 首启引导版(P1-1):提示区替换为「一句话定位 + 可直接照抄的示例 + 基础操作」。
-   *  仅全妆形态生效(窄/矮/compact 自然回落,不残留半套引导);由调用方按
-   *  welcome-guide 哨兵判定传入。 */
+  /** 首次使用增加示例，空间不足时整组省略。 */
   guide?: boolean
 }
 
@@ -202,12 +208,6 @@ function truncateWide(text: string, maxWidth: number): string {
     : text
 }
 
-/** home 下的 cwd 缩写。 */
-function tildify(cwd: string): string {
-  const home = homedir()
-  return home && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd
-}
-
 // ── 颜色小件 ─────────────────────────────────────────────────────────
 
 function hexToRgb(hex: string): [number, number, number] | null {
@@ -260,15 +260,17 @@ function logoRows(theme: RivetTheme, cols: number, version?: string | null, spec
      单独跟随 tiny-symbol 降级——✦(U+2726 钉饰区)覆盖率弱于 █ ╔,纯 ASCII
      终端会豆腐,退为 '*' 后仍是「星压轨道」的视觉语义。 */
   const star = degradeTinySymbols ? '*' : '✦'
+  const palette = deriveReliefPalette(theme)
   const brandSeg = version
     ? `${color(star, theme.brandColor, { bold: true })} ${brandWord('天枢', theme.brandColor)}${color(' · ', theme.dim)}${color(`v${version}`, theme.dim)}`
     : `${color(star, theme.brandColor, { bold: true })} ${brandWord('天枢', theme.brandColor)}`
   for (let r = 0; r < spec.rows; r++) {
     const line = glyphs.map(g => g[r]!).join(spec.gap)
+    const shaded = spec.font === SHADOW_FONT ? colorizeReliefRow(line, r, theme, palette) : color(line, theme.brandColor, { bold: true })
     if (r === 1 && spec.cols + TAG_GAP + displayWidth(brandSeg, WIDE) <= cols) {
-      rows.push(`${color(line, theme.brandColor, { bold: true })}${' '.repeat(TAG_GAP)}${brandSeg}`)
+      rows.push(`${shaded}${' '.repeat(TAG_GAP)}${brandSeg}`)
     } else {
-      rows.push(color(line, theme.brandColor, { bold: true }))
+      rows.push(shaded)
     }
   }
   return rows
@@ -498,12 +500,27 @@ function brandedWelcome(input: FormatWelcomeInput, theme: RivetTheme, cols: numb
 export function formatWelcome(input: FormatWelcomeInput, theme: RivetTheme): string[] {
   const cols = input.columns > 0 ? input.columns : 80
   const ascii = useAsciiBorders()
-  const { spec: logoSpecResolved } = resolveLogoSpec(input.logoStyle, cols)
-  const logoRowCount = logoSpecResolved.rows
-
   const compactLine0 = (): string[] => [compactLine(input, theme, ascii)]
 
   if (input.availableRows !== undefined && input.availableRows <= 0) return []
+  if (input.preferences) {
+    const override = input.logoStyle ?? process.env.RIVET_WELCOME_LOGO
+    if (override === 'pixel' || override === 'tianshu') {
+      if (input.priorMsgCount > 0 || input.screenReader) return formatHome(input, theme, 'compact')
+      const { spec } = resolveLogoSpec('pixel', cols)
+      const glyphs = [...spec.word].map(ch => spec.font[ch]!)
+      const art = Array.from({ length: spec.rows }, (_, row) => glyphs.map(glyph => glyph[row]!).join(spec.gap))
+      return formatHome(input, theme, 'full', { art, zh: MISSION_ZH, en: MISSION_EN })
+    }
+    const style = isWelcomeStyle(override) ? override
+      : override || input.compact === false ? 'full' : input.preferences.welcome
+    if (style === 'full' && input.priorMsgCount === 0 && !input.screenReader) {
+      return formatReliefWelcome(input, theme)
+    }
+    return formatHome(input, theme, style)
+  }
+  const { spec: logoSpecResolved } = resolveLogoSpec(input.logoStyle, cols)
+  const logoRowCount = logoSpecResolved.rows
   if (input.compact || input.priorMsgCount > 0) return compactLine0()
   const explicitFull = input.compact === false || input.logoStyle !== undefined || process.env['RIVET_WELCOME_LOGO'] !== undefined
   if (input.availableRows !== undefined && explicitFull) return brandedWelcome(input, theme, cols, Math.floor(input.availableRows), ascii)

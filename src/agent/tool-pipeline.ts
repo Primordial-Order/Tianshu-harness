@@ -17,6 +17,7 @@ import type { ContentBlock } from '../api/types.js'
 import type { ToolCallParams, ToolErrorClass } from '../tools/types.js'
 import type { TurnHarness } from './turn-harness.js'
 import type { EvidenceTrackerPublic } from './evidence.js'
+import { displayReceipt } from './tool-result-facts.js'
 import { buildBashVerification, inferBashVerificationScope, isVerificationCommand } from './bash-verification.js'
 import type { TraceStore } from './trace-store.js'
 import type { RepairHintTracker } from './repair-hint.js'
@@ -930,7 +931,8 @@ async function executeToolUseInner(
     // knowledge manifest before editing prompt/memory/recall/verification/ownership
     // paths, but existing approval and edit gates remain responsible for hard safety.
     if (writePath && deps.taskLedger && shouldRequireSensitivePreflight({ path: writePath, events: deps.taskLedger.getEvents() })) {
-      callbacks.onToolResult(tu.id, tu.name, buildSensitivePreflightMessage(writePath))
+      callbacks.onToolResult(tu.id, tu.name, buildSensitivePreflightMessage(writePath),
+        undefined, undefined, undefined, { notice: 'sensitive-preflight' })
    }
 
     // Approval gate — with sensorium-driven adaptive confidence
@@ -1179,7 +1181,7 @@ async function executeToolUseInner(
               'This is NOT a rejection of the change itself. Do NOT re-emit the identical call — repeating it will keep hitting the same approval gate and make no progress.',
               'Instead: briefly state what you were about to do and why it needs approval, then stop and wait for the user to approve it (or adjust their instruction).',
             ].join('\n'))
-        callbacks.onToolResult(tu.id, tu.name, denyMsg, true)
+        callbacks.onToolResult(tu.id, tu.name, denyMsg, true, undefined, undefined, { disposition: 'denied' })
         return { toolResult: { type: 'tool_result', tool_use_id: tu.id, content: denyMsg, is_error: true }, traceStore, importGraph, lastConflictCheckCount, checkpointCreated, latestRisk }
      }
       if (finalInput !== tu.input) {
@@ -1210,7 +1212,7 @@ async function executeToolUseInner(
             ? "Tool execution blocked: this command would terminate the agent's own runtime (the Rivet sidecar / Node process it runs in). That aborts the session and drops its API auth. To restart a local dev server, use a targeted command like `npx kill-port <port>` or kill a specific non-agent PID; otherwise ask the user to restart it manually."
             : `Tool execution denied: the approved edit to ${tu.name} matches an active deny rule. This is a user-configured permission boundary, not a dead end — continue via another route: gather evidence with read-only tools (read_file/grep/glob), write probes under .rivet/scratch/, or ask the user to adjust the permissions deny rules if this operation is genuinely required.`
           deps.onGateBlocked?.(editSelfKill ? 'self-kill' : 'deny')
-          callbacks.onToolResult(tu.id, tu.name, reason, true)
+          callbacks.onToolResult(tu.id, tu.name, reason, true, undefined, undefined, { disposition: 'blocked' })
           return { toolResult: { type: 'tool_result', tool_use_id: tu.id, content: reason, is_error: true }, traceStore, importGraph, lastConflictCheckCount, checkpointCreated, latestRisk }
         }
      }
@@ -1824,8 +1826,15 @@ async function executeToolUseInner(
     // DEBUG: unconditional trace for TUI rendering-loss investigation.
     // Log file: ~/.rivet/sessions/<project-slug>/<sessionId>/tool-result-trace.jsonl
     const verified = rawToolResult?.verificationSummary
+    const single = rawToolResult?.verification ?? bashVerification
     callbacks.onToolResult(tu.id, tu.name, finalContent, harnessResult.isError ?? false, rawToolResult?.rawPath, rawToolResult?.uiContent, {
-      ...(tu.name === 'read_file' && rawToolResult?.read ? { read: rawToolResult.read } : {}),
+      ...(tu.name === 'read_file' && rawToolResult?.read ? { read: rawToolResult.read, readDiagnostics: rawToolResult.readDiagnostics } : {}),
+      ...(single ? { receipt: displayReceipt(single) } : {}),
+      ...(rawToolResult?.extraVerifications?.length ? { additionalReceipts: rawToolResult.extraVerifications.map(displayReceipt) } : {}),
+      ...(tu.name === 'bash' && rawToolResult?.backgroundJobId ? { backgroundJobId: rawToolResult.backgroundJobId } : {}),
+      ...(tu.name === 'bash' && rawToolResult?.commandState ? { commandState: rawToolResult.commandState } : {}),
+      ...(tu.name === 'grep' && rawToolResult?.searchOutcome ? { searchOutcome: rawToolResult.searchOutcome } : {}),
+      ...(rawToolResult?.errorClass ? { errorClass: rawToolResult.errorClass } : {}),
       ...(verified ? { verification: { outcome: verified.outcome, ...(verified.countsReliable ? verified.totals : {}) } } : {}),
       command: rawToolResult?.command, outputText: rawToolResult?.displayOutput ?? rawToolResult?.uiContent ?? rawToolResult?.content, outputTruncated: rawToolResult?.displayOutputTruncated, images: rawToolResult?.images, exitCode: rawToolResult?.exitCode, lossiness: rawToolResult?.lossiness, ...(rawToolResult?.generatedImageId ? { generatedImageId: rawToolResult.generatedImageId } : {}), ...(rawToolResult?.skillDraft ? { skillDraft: rawToolResult.skillDraft } : {}) })
 

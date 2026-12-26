@@ -68,7 +68,7 @@ test('footer 提示核心计数与全量入口；过滤态不出现核心计数'
 test('Tab 补全目标在核心集合内（与显示同集合）', () => {
   const hints = paletteHints()
   const target = slashCompletionTarget('/', hints, 0)
-  assert.equal(target, '/help', '空 query 首选补全为核心层第一条 /help')
+  assert.equal(target, '/pager', '首选补全与首项历史一致')
   const target2 = slashCompletionTarget('/starf', hints, 0)
   assert.equal(target2, '/starflow', '过滤态补全进阶命令')
 })
@@ -79,18 +79,15 @@ test('/undo 与 /resume 在核心清单（原为隐藏命令）', () => {
   assert.ok(core.some(c => c.name === '/resume'), '/resume 进入核心层')
 })
 
-test('端到端：输入 / 显示核心层（授权命令置顶可见）', async () => {
+test('端到端：输入 / 只推荐导航和普通操作，过滤可找到授权命令', async () => {
   const t = makeApp()
   t.app.setSlashCommands(paletteHints())
   t.out.clear()
   t.stdin.dataHandler!('/')
   await new Promise(r => setTimeout(r, 30))
   const idle = stripAnsi(t.out.chunks.join(''))
-  // R25 契约更新：R23 授权命令置顶（/yolo /yes 紧邻 /help）后，前 5 可见位为
-  // /help /yolo /yes /queue /compact——/model 不再在空 query 可见集（第 6 位），
-  // 经输入过滤可达（下方过滤断言）。旧断言「/model 可见」钉的是置顶前的排序。
-  assert.ok(idle.includes('/yolo'), '授权命令 /yolo 置顶可见')
-  assert.ok(idle.includes('/yes'), '授权命令 /yes 置顶可见')
+  assert.ok(idle.includes('/pager') && idle.includes('/tasks'))
+  assert.ok(!idle.includes('/yolo') && !idle.includes('/yes'))
   assert.ok(!idle.includes('/btw'), '进阶命令不在空 query 可见集')
 })
 

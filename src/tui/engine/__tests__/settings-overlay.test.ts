@@ -8,7 +8,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { ReadStream, WriteStream } from 'node:tty'
+import { stripVTControlCharacters as plain } from 'node:util'
 import { TuiApp } from '../app.js'
+import { DEFAULT_FRONTEND_PREFERENCES } from '../../frontend-preferences.js'
+import type { WelcomeStyle } from '../../welcome-styles.js'
 import { SettingsFlow, type SettingsSaveRequest, type SettingsSaveResult } from '../../settings-flow.js'
 import type { SettingsDraft, SettingsEnv } from '../../settings-model.js'
 
@@ -50,7 +53,7 @@ const env: SettingsEnv = {
   domains: [{ key: 'auto', name: 'Auto' }, { key: 'qiming', name: '启明' }],
 }
 
-function makeApp() {
+function makeApp(withFrontend = false) {
   const out = new MockOut()
   const stdin = new MockIn()
   const app = new TuiApp({
@@ -66,7 +69,9 @@ function makeApp() {
     requests.push(request)
     return { saved: request.blocks, errors: [] }
   }
-  const flow = new SettingsFlow(draft(), env)
+  const initial = draft()
+  if (withFrontend) initial.frontend = { ...DEFAULT_FRONTEND_PREFERENCES, homeLanguage: 'en' }
+  const flow = new SettingsFlow(initial, env)
   return { app, out, flow, save, requests }
 }
 
@@ -154,6 +159,50 @@ test('Esc 有未保存改动时先确认，再按 Enter 才关闭', () => {
 
   key(app, { name: 'return' })
   assert.notEqual(app.activeOverlayId(), 'settings')
+})
+
+test('welcome picker previews the current workspace without committing a highlighted option', t => {
+  const { app, out, flow, save, requests } = makeApp(true)
+  t.after(() => app.dispose())
+  app.setFrontendPreferences({ ...DEFAULT_FRONTEND_PREFERENCES })
+  app.setCwd('/work/demo')
+  app.setApprovalMode('manual')
+  app.setModelInfo('sample-model')
+  flow.startSearch()
+  flow.editSearch('frontend.welcome')
+  flow.activate()
+  flow.activate()
+  assert.equal(flow.view().mode, 'picker')
+  app.startSettings(flow, save)
+  const moveTo = (style: WelcomeStyle) => {
+    const picker = flow.view().picker!
+    const target = picker.options.findIndex(option => option.id === style)
+    assert.ok(target >= 0, style)
+    for (let step = 0; step < Math.abs(target - picker.index); step++) {
+      out.chunks.length = 0
+      key(app, { name: target > picker.index ? 'down' : 'up' })
+    }
+    assert.equal(flow.view().picker?.index, target)
+    return plain(out.chunks.join(''))
+  }
+  const hanzi = moveTo('hanzi')
+  assert.match(hanzi, /██████████████/)
+  assert.match(hanzi, /\/work\/demo/)
+  assert.match(hanzi, /sample-model/)
+  assert.match(hanzi, /Supervise/)
+  assert.match(moveTo('dipper'), /★.*Tianshu/)
+  assert.match(moveTo('pilot'), />_/)
+  assert.deepEqual(flow.dirty(), [])
+  key(app, { name: 'escape' })
+  assert.deepEqual(flow.dirty(), [])
+  key(app, { name: 'return' })
+  moveTo('hanzi')
+  key(app, { name: 'return' })
+  assert.deepEqual(flow.dirty(), ['frontend'])
+  assert.equal(requests.length, 0)
+  key(app, { name: 'ctrl_s', ctrl: true })
+  assert.equal(requests[0]?.draft.frontend?.welcome, 'hanzi')
+  assert.equal(app.getFrontendPreferences().welcome, 'full')
 })
 
 test('无改动时 Esc 直接关闭', () => {

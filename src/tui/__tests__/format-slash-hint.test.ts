@@ -77,7 +77,7 @@ describe('formatSlashHint', () => {
   it('renders selected marker on first entry + footer', () => {
     const lines = formatSlashHint({ input: '/he', commands: COMMANDS }, theme).map(stripAnsi)
     assert.ok(lines[0]!.startsWith('❯ /help'))
-    assert.ok(lines[lines.length - 1]!.includes('tab complete'))
+    assert.ok(lines[lines.length - 1]!.includes('Tab 补全'))
   })
 
   it('caps visible entries and shows scroll indicators', () => {
@@ -85,7 +85,7 @@ describe('formatSlashHint', () => {
     // 5 visible + footer (selectedIdx=0 → scrollOffset=0, no "↑ above")
     assert.equal(lines.length, SLASH_HINT_MAX_VISIBLE + 1)
     // Footer should show overflow count and navigation hints
-    assert.ok(lines[lines.length - 1]!.includes(`${COMMANDS.length - SLASH_HINT_MAX_VISIBLE} more`), 'shows overflow count')
+    assert.ok(lines[lines.length - 1]!.includes(`1/${COMMANDS.length}`), 'shows overflow count')
     assert.ok(lines[lines.length - 1]!.includes('↓'), 'has down scroll indicator')
   })
 
@@ -126,7 +126,7 @@ describe('formatSlashHint scroll window', () => {
     // 9 commands, maxVisible=5. Selecting index 6 (past midpoint) should show "↑ above"
     const lines = formatSlashHint({ input: '/', commands: COMMANDS, selectedIdx: 6 }, theme).map(stripAnsi)
     // Should have "↑ N above" indicator
-    assert.ok(lines.some(l => l.includes('↑') && l.includes('above')), 'shows scroll-up indicator')
+    assert.ok(lines.some(l => l.includes('↑') && l.includes('7/9')), 'shows scroll-up indicator')
   })
 
   it('selectedIdx near bottom pins to end', () => {
@@ -145,9 +145,9 @@ describe('formatSlashHint scroll window', () => {
     assert.ok(!lines5.some(l => l.includes('/help') && !l.includes('above')), '/help scrolled off at idx 5')
   })
 
-  it('footer shows ↵ run hint', () => {
+  it('footer shows Enter 运行 hint', () => {
     const lines = formatSlashHint({ input: '/he', commands: COMMANDS }, theme).map(stripAnsi)
-    assert.ok(lines[lines.length - 1]!.includes('↵'), 'footer has Enter hint')
+    assert.ok(lines[lines.length - 1]!.includes('Enter'), 'footer has Enter hint')
   })
 })
 
@@ -206,12 +206,12 @@ describe('formatSlashMenu（已过滤列表的纯格式化）', () => {
   it('超过 maxVisible 时截断并显示 ↓ 指示', () => {
     const lines = formatSlashMenu({ items: COMMANDS, selected: 0 }, theme).map(stripAnsi)
     assert.equal(lines.length, SLASH_HINT_MAX_VISIBLE + 1, '5 visible + footer')
-    assert.ok(lines[lines.length - 1]!.includes(`${COMMANDS.length - SLASH_HINT_MAX_VISIBLE} more`), 'shows overflow count')
+    assert.ok(lines[lines.length - 1]!.includes(`1/${COMMANDS.length}`), 'shows overflow count')
   })
 
   it('中间选中显示上下滚动指示', () => {
     const lines = formatSlashMenu({ items: COMMANDS, selected: 6 }, theme).map(stripAnsi)
-    assert.ok(lines.some(l => l.includes('↑') && l.includes('above')), 'shows scroll-up indicator')
+    assert.ok(lines.some(l => l.includes('↑') && l.includes('7/9')), 'shows scroll-up indicator')
     assert.ok(lines[lines.length - 1]!.includes('↓'), 'shows scroll-down indicator')
   })
 
@@ -219,8 +219,8 @@ describe('formatSlashMenu（已过滤列表的纯格式化）', () => {
     const lines = formatSlashMenu({ items: COMMANDS, selected: 0, footerNote: '核心 5/9 · 输入即过滤' }, theme).map(stripAnsi)
     const footer = lines[lines.length - 1]!
     assert.ok(footer.includes('核心 5/9 · 输入即过滤'), 'footerNote in footer')
-    assert.ok(footer.includes('tab complete'), 'navigation hint preserved')
-    assert.ok(footer.includes('↵ run'), 'enter hint preserved')
+    assert.ok(footer.includes('Tab 补全'), 'navigation hint preserved')
+    assert.ok(footer.includes('Enter 运行'), 'enter hint preserved')
   })
 
   it('无 footerNote 时 footer 不出现空段', () => {
@@ -276,7 +276,7 @@ describe('computeSlashMenuBudget（菜单高度钳制）', () => {
 describe('formatSlashMenu hideFooter', () => {
   it('hideFooter 时不渲染 footer 行', () => {
     const lines = formatSlashMenu({ items: COMMANDS, selected: 0, hideFooter: true }, theme).map(stripAnsi)
-    assert.ok(!lines.some(l => l.includes('↑↓ navigate')), '无导航提示行')
+    assert.ok(!lines.some(l => l.includes('↑↓ 选择')), '无导航提示行')
     assert.ok(lines.some(l => l.includes('/help')), '菜单项仍在')
   })
 
@@ -287,7 +287,7 @@ describe('formatSlashMenu hideFooter', () => {
 
   it('默认（无 hideFooter）footer 保留', () => {
     const lines = formatSlashMenu({ items: COMMANDS, selected: 0 }, theme).map(stripAnsi)
-    assert.ok(lines.some(l => l.includes('↑↓ navigate')), '导航提示保留')
+    assert.ok(lines.some(l => l.includes('↑↓ 选择')), '导航提示保留')
   })
 })
 
@@ -307,7 +307,7 @@ describe('菜单输出行数 ≤ 预算（整帧不变量）', () => {
     const lines = formatSlashMenu({ items: MANY_COMMANDS, selected: 10, maxVisible: budget.visibleItems, hideFooter: budget.hideFooter }, theme)
     assert.ok(lines.length <= 4, `菜单输出 ${lines.length} 行 ≤ 预算 4 行（整帧不变量）`)
     // 信息不减：↑ 指示仍在（并入 footer）
-    assert.ok(lines.some(l => l.includes('↑') && l.includes('above')), '↑ 指示并入 footer 行保留')
+    assert.ok(lines.some(l => l.includes('↑') && l.includes(`11/${MANY_COMMANDS.length}`)), '↑ 指示并入 footer 行保留')
   })
 
   it('hideFooter 时输出行数 = 可见项数', () => {
@@ -322,12 +322,12 @@ describe('formatSlashHint 预算钳制透传（F2：Esc 后无钳制通道）', 
   it('maxVisible/hideFooter 透传到内部菜单格式化', () => {
     const lines = formatSlashHint({ input: '/c', commands: COMMANDS, selectedIdx: 0, maxVisible: 2, hideFooter: true }, theme)
     assert.ok(lines.length <= 2, `钳制后 ≤ 2 行（实际 ${lines.length}）`)
-    assert.ok(!lines.some(l => l.includes('↑↓ navigate')), '无 footer')
+    assert.ok(!lines.some(l => l.includes('↑↓ 选择')), '无 footer')
   })
 
   it('不传钳制参数时行为不变（兼容旧调用）', () => {
     const lines = formatSlashHint({ input: '/c', commands: COMMANDS, selectedIdx: 0 }, theme)
     assert.ok(lines.length > 0)
-    assert.ok(lines.some(l => l.includes('↑↓ navigate')), 'footer 保留')
+    assert.ok(lines.some(l => l.includes('↑↓ 选择')), 'footer 保留')
   })
 })

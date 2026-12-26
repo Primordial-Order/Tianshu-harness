@@ -15,7 +15,14 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { makeApp, stripAnsi } from './_harness.js'
+import { assertSingleComposer } from './_capture-frame.js'
+import { makeApp as createApp, stripAnsi } from './_harness.js'
+
+function makeApp() {
+  const harness = createApp()
+  harness.app.registerOverlays({})
+  return harness
+}
 
 describe('Overlay deactivate · picker exit regression', () => {
   // startConnect() 现在会读盘（connect-draft.json），测试需隔离 RIVET_HOME。
@@ -38,10 +45,9 @@ describe('Overlay deactivate · picker exit regression', () => {
     out.clear() // discard activate's output
     app.deactivateOverlay()
 
-    // After deactivate, screen should have exactly one input box border (╭)
+    // After deactivation only a single pair of input rules should remain.
     const allOutput = out.chunks.join('')
-    const topBorders = stripAnsi(allOutput).match(/^(?:[─━┄-]{3,}|[─━┄-] .+ [─━┄-]{2,})\s*$/gm) ?? []
-    assert.equal(topBorders.length, 2, `Expected 2 writing rules in one composer after deactivate, got ${topBorders.length}`)
+    assertSingleComposer(stripAnsi(allOutput))
   })
 
   it('deactivateOverlay does not use cursorUp(999) which moves input to screen top', () => {
@@ -83,8 +89,7 @@ describe('Overlay deactivate · picker exit regression', () => {
     }
 
     const output = out.chunks.join('')
-    const topBorders = stripAnsi(output).match(/^(?:[─━┄-]{3,}|[─━┄-] .+ [─━┄-]{2,})\s*$/gm) ?? []
-    assert.equal(topBorders.length, 2, `Expected 2 writing rules in one composer after 3 cycles, got ${topBorders.length} — ghost accumulation`)
+    assertSingleComposer(stripAnsi(output))
   })
 
   it('connect overlay: activate → deactivate leaves exactly one clean live frame', () => {
@@ -95,8 +100,7 @@ describe('Overlay deactivate · picker exit regression', () => {
     app.deactivateOverlay()
 
     const output = out.chunks.join('')
-    const topBorders = stripAnsi(output).match(/^(?:[─━┄-]{3,}|[─━┄-] .+ [─━┄-]{2,})\s*$/gm) ?? []
-    assert.equal(topBorders.length, 2, `Expected 2 writing rules in one composer after connect exit, got ${topBorders.length}`)
+    assertSingleComposer(stripAnsi(output))
     const plain = stripAnsi(output)
     assert.ok(plain.includes('❯'), 'Input prompt symbol ❯ must be present after connect overlay exit')
   })
@@ -114,10 +118,22 @@ describe('Overlay deactivate · picker exit regression', () => {
     app.dispose()
   })
 
-  // 回归：overlay 期间有 pending commit（commitStatic 排队），退出时
-  // flushPendingMainCommits 回放画了第一帧，deactivateOverlay 的 renderLive
-  // 不能再 append 叠加（两层框体）。应走 fullRewrite 覆盖第一帧，只留一帧。
-  // 已知边缘场景（suppressCommitRender 在 mock 环境未完全覆盖 writeBatcher 异步
-  // 时序），核心路径（domain picker 切换无 commit）已修复，此用例待后续收口。
-  it.todo('deactivate with pending commits: no double border from flush + renderLive')
+  it('deactivation replays pending commits before a single composer and preserves the draft', async t => {
+    const { app, out } = makeApp()
+    t.after(() => app.dispose())
+    app.setInput('draft-before-opening')
+    assert.equal(app.activateOverlay('domain-picker'), true)
+    app.commitStatic('first-pending')
+    app.commitStatic('second-pending')
+    out.clear()
+    app.deactivateOverlay()
+    await new Promise(resolve => setTimeout(resolve, 40))
+    const frame = stripAnsi(out.chunks.join(''))
+    assert.match(frame, /first-pending[\s\S]*second-pending[\s\S]*draft-before-opening/)
+    for (const text of ['first-pending', 'second-pending', 'draft-before-opening']) {
+      assert.equal(frame.split(text).length - 1, 1, frame)
+    }
+    assertSingleComposer(frame)
+  })
+
 })

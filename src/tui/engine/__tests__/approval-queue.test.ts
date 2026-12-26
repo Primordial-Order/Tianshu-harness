@@ -14,6 +14,7 @@ test('concurrent approvals preserve FIFO and settle every callback', async () =>
     assert.equal((app as any).approvalIntentController.approvalPending.id, 'a')
     assert.ok(stripAnsi(out.chunks.join('')).includes('还有 1 项待审批'))
     stdin.dataHandler!('y')
+    stdin.dataHandler!('\r')
     assert.deepEqual(await a, { approved: true })
     assert.deepEqual(resolved, ['a'])
     stdin.dataHandler!('n')
@@ -33,6 +34,7 @@ test('first approval leaves help overlay and unfreezes output', async () => {
     assert.equal((app as any).outputFrozen, false)
     assert.ok(stripAnsi(out.chunks.join('')).includes('等待审批 bash'))
     stdin.dataHandler!('y')
+    stdin.dataHandler!('\r')
     assert.deepEqual(await p, { approved: true })
   } finally { app.dispose() }
 })
@@ -42,6 +44,7 @@ test('new approvals preserve active editing and input draft', async () => {
   try {
     app.setInput('draft')
     const a = app.callbacks.onApprovalRequired('a', 'write_file', { file_path: '/a', content: 'original' })
+    stdin.dataHandler!('\t')
     stdin.dataHandler!('e')
     const b = app.callbacks.onApprovalRequired('b', 'write_file', { file_path: '/b', content: 'second' })
     assert.equal((app as any).approvalIntentController.approvalPending.id, 'a')
@@ -49,6 +52,7 @@ test('new approvals preserve active editing and input draft', async () => {
     ;(app as any).inputLine.setValue(JSON.stringify({ file_path: '/a', content: 'edited' }))
     stdin.dataHandler!('\r')
     stdin.dataHandler!('y')
+    stdin.dataHandler!('\r')
     assert.deepEqual(await a, { approved: true, editedInput: { file_path: '/a', content: 'edited' } })
     assert.equal((app as any).inputLine.value, 'draft')
     stdin.dataHandler!('n')
@@ -63,6 +67,7 @@ for (const ending of ['abort', 'error', 'final', 'dispose'] as const) {
       app.setInput('draft')
       const results: unknown[] = []
       void app.callbacks.onApprovalRequired('a', 'write_file', {}).then(v => results.push(v))
+      stdin.dataHandler!('\t')
       stdin.dataHandler!('e')
       void app.callbacks.onApprovalRequired('b', 'write_file', {}).then(v => results.push(v))
       if (ending === 'abort') app.callbacks.onAbort()

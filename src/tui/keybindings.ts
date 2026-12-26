@@ -32,6 +32,10 @@ export interface KeybindingRow {
   aliases: string[]
 }
 
+export function keybindingLabel(row: KeybindingRow): string {
+  return row.key?.replace(/^ctrl_/, 'Ctrl+').replace(/^alt_/, 'Alt+').replace(/[a-z]$/, letter => letter.toUpperCase()) ?? row.command
+}
+
 export function getKeybindingRows(prefs: FrontendPreferences): KeybindingRow[] {
   return FRONTEND_ACTION_FACTS.map(fact => {
     const custom = Object.hasOwn(prefs.bindings, fact.action)

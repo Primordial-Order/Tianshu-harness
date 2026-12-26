@@ -112,7 +112,7 @@ test('thinking 逐字增长期间 live region 轮内只涨不缩（输入框不�
     await flush()
     heights.push(liveRows(app))
   }
-  assert.ok(heights[0]! > 5, `活动期视口应有可观高度: ${heights[0]}`)
+  assert.equal(heights[0], 5, '折叠推理只多占一行活动状态')
   assertNoShrink(heights)
   // 高水位跟随真实内容，不再恒定撑到引擎上限 liveMaxRowsFor(40)=28——撑到上限
   // 会让轮末塌回落差达 20+ 行，短回复后全部露成输入框下方的空白。
@@ -130,7 +130,7 @@ test('streaming 文本增长期间同样只涨不缩', async () => {
     await flush()
     heights.push(liveRows(app))
   }
-  assert.ok(heights[0]! > 5)
+  assert.ok(heights[0]! >= 5 && heights[0]! <= 6, '输入三行、独立状态栏一行、活动一行及可选的首个正文行')
   assertNoShrink(heights)
   assert.ok(heights[heights.length - 1]! < 28, `heights=${heights.join(',')}`)
 })

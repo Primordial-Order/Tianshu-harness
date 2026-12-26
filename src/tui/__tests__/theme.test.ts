@@ -5,14 +5,9 @@ import { getTheme, setTheme, getActiveThemeName, THEMES, THEME_NAMES } from '../
 afterEach(() => { setTheme('cobalt') })
 
 describe('getTheme', () => {
-  it('defaults to cobalt theme', () => {
-    assert.equal(getActiveThemeName(), 'cobalt')
-    const theme = getTheme(3)
-    assert.equal(theme.primary, '#6ab8ff') // 钴蓝 accent
-    assert.equal(theme.success, '#58cbb4') // 青绿
-    assert.equal(theme.error, '#ed7665')   // 珊瑚砖红
-    assert.notEqual(theme.primary, '#d77757') // 不是 Claude 品牌橙
-    assert.notEqual(theme.primary, '#c9b8ff') // 不是紫微紫
+  it('defaults to an adaptive Tianshu theme', () => {
+    assert.equal(getActiveThemeName(), 'auto')
+    assert.ok(getTheme(3) === THEMES['tianshu-dark'].truecolor || getTheme(3) === THEMES['tianshu-light'].truecolor)
   })
 
   it('tianshu uses cinnabar user mark + bright neutral body + readable muted', () => {

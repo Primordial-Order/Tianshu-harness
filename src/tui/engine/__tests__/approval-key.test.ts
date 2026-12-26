@@ -5,11 +5,11 @@
  * 又经 mode-bound approval:return 触发 approve —— 双触发，且会把输入框里的文本误提交。
  *
  * 契约：审批模式下按键只解析审批动作——↑↓ 移动光标、Enter 按光标行分发
- * （批准/拒绝/编辑/解释风险），y/n/e/^E 直达键与光标确认等价，
+ * （批准/拒绝/编辑/解释风险），y/r 仅选择，n/e/^E 直接执行，
  * 绝不落入 inputLine（不提交、不污染输入框）。
  */
 
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import type { ReadStream, WriteStream } from 'node:tty'
@@ -25,6 +25,8 @@ function makeApp(cwd?: string) {
     cols: 80, rows: 24, modelName: 'test',
     cwd,
   })
+  after(() => app.dispose())
+  app.start()
   return { app, out, stdin }
 }
 
@@ -40,7 +42,12 @@ test('审批模式 Enter → 仅 approve 一次，不提交输入框（无双触
   let resolved: unknown = Symbol('unset')
   void app.callbacks.onApprovalRequired!('1', 'Bash', { command: 'ls' }).then(r => { resolved = r })
 
-  stdin.dataHandler!('\r') // approval 模式下回车（光标默认在「批准」）
+  stdin.dataHandler!('\r')
+  await tick()
+  assert.equal(typeof resolved, 'symbol')
+  stdin.dataHandler!('\t')
+  stdin.dataHandler!('\x1B[B')
+  stdin.dataHandler!('\r')
   await tick()
 
   assert.deepEqual(resolved, { approved: true }, '应 approve 一次')
@@ -56,16 +63,19 @@ test('审批模式 n → deny', async () => {
   assert.equal(resolved, false, 'n 应 deny')
 })
 
-test('审批模式 y → approve', async () => {
+test('审批模式 y 选择后须 Enter 确认', async () => {
   const { app, stdin } = makeApp()
   let resolved: unknown = Symbol('unset')
   void app.callbacks.onApprovalRequired!('1', 'Bash', { command: 'ls' }).then(r => { resolved = r })
   stdin.dataHandler!('y')
   await tick()
-  assert.deepEqual(resolved, { approved: true }, 'y 应 approve')
+  assert.equal(typeof resolved, 'symbol')
+  stdin.dataHandler!('\r')
+  await tick()
+  assert.deepEqual(resolved, { approved: true }, 'y 与 Enter 应批准')
 })
 
-test('审批模式 e → 不是 approve（假 edit 已移除，按键被吞）', async () => {
+test('审批模式 e → 进入编辑，保持待审批', async () => {
   const { app, stdin } = makeApp()
   let resolved: unknown = Symbol('unset')
   void app.callbacks.onApprovalRequired!('1', 'Bash', { command: 'ls' }).then(r => { resolved = r })
@@ -75,20 +85,22 @@ test('审批模式 e → 不是 approve（假 edit 已移除，按键被吞）',
   assert.ok(typeof resolved === 'symbol', 'e 不应 resolve 审批（仍 pending）')
 })
 
-test('审批模式 ↓ + Enter → 光标分发到「拒绝」', async () => {
+test('审批模式 ↓↓ + Enter → 光标分发到「拒绝」', async () => {
   const { app, stdin } = makeApp()
   let resolved: unknown = Symbol('unset')
   void app.callbacks.onApprovalRequired!('1', 'Bash', { command: 'ls' }).then(r => { resolved = r })
+  stdin.dataHandler!('\x1B[B') // ↓ → 批准
   stdin.dataHandler!('\x1B[B') // ↓ → 拒绝
   stdin.dataHandler!('\r')
   await tick()
   assert.equal(resolved, false, '光标第 2 行 Enter 应 deny')
 })
 
-test('审批模式 ↓↑ + Enter → 光标回到「批准」', async () => {
+test('审批模式 ↓↓↑ + Enter → 光标回到「批准」', async () => {
   const { app, stdin } = makeApp()
   let resolved: unknown = Symbol('unset')
   void app.callbacks.onApprovalRequired!('1', 'Bash', { command: 'ls' }).then(r => { resolved = r })
+  stdin.dataHandler!('\x1B[B') // ↓ → 批准
   stdin.dataHandler!('\x1B[B') // ↓ → 拒绝
   stdin.dataHandler!('\x1B[A') // ↑ → 批准
   stdin.dataHandler!('\r')
@@ -96,10 +108,11 @@ test('审批模式 ↓↑ + Enter → 光标回到「批准」', async () => {
   assert.deepEqual(resolved, { approved: true }, '光标回到第 1 行 Enter 应 approve')
 })
 
-test('审批模式 ↓↓ + Enter → 进入编辑模式（仍 pending，输入行装入 JSON）', async () => {
+test('审批模式 ↓↓↓ + Enter → 进入编辑模式（仍 pending，输入行装入 JSON）', async () => {
   const { app, stdin } = makeApp()
   let resolved: unknown = Symbol('unset')
   void app.callbacks.onApprovalRequired!('1', 'Bash', { command: 'ls' }).then(r => { resolved = r })
+  stdin.dataHandler!('\x1B[B') // ↓ → 批准
   stdin.dataHandler!('\x1B[B') // ↓ → 拒绝
   stdin.dataHandler!('\x1B[B') // ↓ → 编辑 JSON
   stdin.dataHandler!('\r')
@@ -134,7 +147,7 @@ test('审批模式请求风险解释后光标收敛——不越界成死键', as
 
 // ── 「批准并记住此目录」选项（工作区外路径审批） ─────────────────────────
 
-test('工作区外 write_file 审批：显示记住选项，r 键直达批准并记住', async () => {
+test('工作区外 write_file 审批：显示记住选项，r 选择批准并记住，Enter 再确认', async () => {
   const { app, stdin } = makeApp(resolve('/workspace'))
   let resolved: unknown = Symbol('unset')
   void app.callbacks.onApprovalRequired!('1', 'write_file', { file_path: '/tmp/out.txt' }).then(r => { resolved = r })
@@ -143,7 +156,10 @@ test('工作区外 write_file 审批：显示记住选项，r 键直达批准并
   assert.equal(ctrl.showRememberOption, true, '工作区外路径审批必须显示记住选项')
   stdin.dataHandler!('r')
   await tick()
-  assert.deepEqual(resolved, { approved: true, remember: true }, 'r 键 = 批准并记住')
+  assert.equal(typeof resolved, 'symbol')
+  stdin.dataHandler!('\r')
+  await tick()
+  assert.deepEqual(resolved, { approved: true, remember: true }, 'r 与 Enter 确认批准并记住')
 })
 
 test('工作区内 write_file 审批：不显示记住选项，r 键被吞', async () => {
@@ -172,12 +188,13 @@ test('记住选项下 ↑ 从「批准」环绕到末行「解释风险」（5 �
   assert.ok(typeof resolved === 'symbol', '解释风险只拉取解释，不 resolve 审批')
 })
 
-test('记住选项下 ↓↓ 光标到「批准并记住」行，Enter 批准并记住', async () => {
+test('记住选项下 ↓↓↓↓ 光标到「批准并记住」行，Enter 批准并记住', async () => {
   const { app, stdin } = makeApp('/workspace')
   let resolved: unknown = Symbol('unset')
   void app.callbacks.onApprovalRequired!('1', 'write_file', { file_path: '/tmp/out.txt' }).then(r => { resolved = r })
   const ctrl = (app as unknown as { approvalIntentController: { approvalOptionIndex: number } }).approvalIntentController
   await tick()
+  stdin.dataHandler!('\x1B[B') // ↓ → 批准
   stdin.dataHandler!('\x1B[B') // ↓ → 拒绝
   stdin.dataHandler!('\x1B[B') // ↓ → 编辑
   stdin.dataHandler!('\x1B[B') // ↓ → 批准并记住

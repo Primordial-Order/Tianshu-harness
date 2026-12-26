@@ -3,24 +3,33 @@ import type { TasksData, TasksFilter, TasksWorkerRow } from '../format/overlay.j
 
 export function selectedTask(data: TasksData, nav: OverlayNavState): TasksWorkerRow | undefined {
   const rows = data.groups.flatMap(group => group.workers)
-  const remembered = rows.findIndex(row => row.workerId === nav.tasksSelectedId)
+  const remembered = rows.findIndex(row => row.workerId === nav.tasksSelectedId && (!nav.tasksSelectedOwner || row.owner === nav.tasksSelectedOwner))
   nav.tasksIndex = remembered >= 0 ? remembered : Math.max(0, Math.min(nav.tasksIndex, rows.length - 1))
   const row = rows[nav.tasksIndex]
   nav.tasksSelectedId = row?.workerId
+  nav.tasksSelectedOwner = row?.owner
   return row
 }
 
 export function handleTasksKey(key: { name: string; char: string; shift?: boolean }, data: TasksData, nav: OverlayNavState, host: {
   render: () => void; open: (row: TasksWorkerRow) => void; foreground: (id: string) => void; stop: (row: TasksWorkerRow) => void
 }): boolean {
+  const previous = nav.tasksSelectedId
+  const owner = nav.tasksSelectedOwner
   const row = selectedTask(data, nav)
   const c = key.char.toLowerCase()
+  if (previous && (previous !== row?.workerId || (owner && owner !== row?.owner))
+      && (key.name === 'return' || c === 'x' || c === 'f')) {
+    host.render()
+    return true
+  }
   if (key.name === 'left' || key.name === 'right' || key.name === 'tab') {
     const filters: TasksFilter[] = ['all', 'running', 'needs-me', 'completed']
     const direction = key.name === 'left' || key.shift ? -1 : 1
     nav.tasksFilter = filters[(filters.indexOf(nav.tasksFilter) + direction + filters.length) % filters.length]!
     nav.tasksIndex = 0
     nav.tasksSelectedId = undefined
+    nav.tasksSelectedOwner = undefined
     host.render()
     return true
   }
@@ -29,6 +38,7 @@ export function handleTasksKey(key: { name: string; char: string; shift?: boolea
     if (rows.length) {
       nav.tasksIndex = (nav.tasksIndex + (key.name === 'down' || c === 'j' ? 1 : -1) + rows.length) % rows.length
       nav.tasksSelectedId = rows[nav.tasksIndex]?.workerId
+      nav.tasksSelectedOwner = rows[nav.tasksIndex]?.owner
       host.render()
     }
     return true

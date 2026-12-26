@@ -39,6 +39,7 @@ export class JobRegistry {
     const prev = this.jobs.get(snap.id)
     const wasTerminal = prev?.terminal ?? false
     const nowTerminal = TERMINAL.has(snap.status)
+    if (prev?.terminal && !nowTerminal) return { row: prev, becameTerminal: false }
     const row: JobRow = {
       id: snap.id,
       command: snap.command,

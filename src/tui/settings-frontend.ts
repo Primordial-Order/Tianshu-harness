@@ -1,5 +1,6 @@
 import { DEFAULT_FRONTEND_PREFERENCES, validateFrontendPreferences, type FrontendPreferences } from './frontend-preferences.js'
 import type { SettingsBlockId, SettingsCategory, SettingsDraft, SettingsField, SettingsEffect, SettingsOption } from './settings-model.js'
+import { WELCOME_STYLES } from './welcome-styles.js'
 export type { FrontendPreferences } from './frontend-preferences.js'
 
 export function intField(input: {
@@ -41,11 +42,11 @@ export function frontendCategories(): SettingsCategory[] {
     const errors = validateFrontendPreferences(frontend)
     return errors.length ? { error: errors.join('；') } : { ...d, frontend }
   }
-  const choice = (key: 'keymap' | 'inputMode' | 'renderer' | 'welcome', label: string, options: SettingsOption[], effect: SettingsEffect, hint: string): SettingsField => ({
+  const choice = (key: 'keymap' | 'inputMode' | 'renderer' | 'welcome' | 'fontPreset' | 'homeLanguage', label: string, options: SettingsOption[], effect: SettingsEffect, hint: string): SettingsField => ({
     id: `frontend.${key}`, label, block: 'frontend', kind: 'enum', effect, hint,
-    display: d => options.find(option => option.id === get(d)[key])?.label ?? get(d)[key],
+    display: d => (options.find(option => option.id === get(d)[key]) ?? options[0]!).label,
     options: () => options,
-    selectedId: d => get(d)[key],
+    selectedId: d => get(d)[key] ?? options[0]!.id,
     apply: (d, value) => options.some(option => option.id === value) ? set(d, { [key]: value }) : { error: `未知取值：${value}` },
   })
   const toggle = (key: 'mouse' | 'copyOnSelect', label: string, hint: string): SettingsField => ({
@@ -63,7 +64,9 @@ export function frontendCategories(): SettingsCategory[] {
       choice('renderer', '渲染方式', [{ id: 'auto', label: '自动' }, { id: 'classic', label: '经典' }, { id: 'fullscreen', label: '全屏' }], 'immediate', '空闲且无待审批时可切换；宿主不支持或切换失败不保存'),
       toggle('mouse', '鼠标交互', '保存后应用当前会话；仅全屏且宿主支持时启用'),
       toggle('copyOnSelect', '选中即复制', '保存后应用当前会话；选择结束时复制，取决于宿主剪贴板能力'),
-      choice('welcome', '欢迎页', [{ id: 'compact', label: '紧凑' }, { id: 'full', label: '完整' }], 'next-startup', '下次启动生效；首次真实输入后收起引导'),
+      choice('homeLanguage', '首页语言', [{ id: 'auto', label: '跟随 RIVET_LANG' }, { id: 'zh', label: '中文' }, { id: 'en', label: 'English' }], 'immediate', '欢迎页、输入提示和外观预览；不改变模型回复语言'),
+      choice('fontPreset', '字体预设', [{ id: 'system', label: '系统等宽' }, { id: 'sarasa', label: 'Sarasa Fixed SC' }, { id: 'jetbrains', label: 'JetBrains Mono' }], 'immediate', '用 /font 查看样张和配置；字体由终端控制，天枢不会改写终端设置'),
+      choice('welcome', '欢迎页', [...WELCOME_STYLES], 'next-startup', '确认后按 Ctrl+S 保存，仅用于新会话'),
     ] },
   ]
 }
@@ -72,6 +75,7 @@ export function frontendBlockValue(frontend: FrontendPreferences | undefined): u
   return frontend && {
     renderer: frontend.renderer, keymap: frontend.keymap, inputMode: frontend.inputMode,
     mouse: frontend.mouse, copyOnSelect: frontend.copyOnSelect, welcome: frontend.welcome,
+    fontPreset: frontend.fontPreset ?? 'system', homeLanguage: frontend.homeLanguage ?? 'auto',
     bindings: Object.fromEntries(Object.entries(frontend.bindings).sort(([a], [b]) => a.localeCompare(b))),
   }
 }

@@ -36,14 +36,18 @@ import { resolveFrontendRenderer } from './renderer-policy.js'
 import { FrontendWorkflow } from './frontend-workflow.js'
 import { FrontendMouse } from './frontend-mouse.js'
 import { handlePagerKey, pagerSearchLines, remapPagerOffsets } from './pager-controller.js'
-import { projectUnifiedTasks } from './task-projection.js'
+import { projectUnifiedTasks, groupFleet } from './task-projection.js'
 import { handleTasksKey, selectedTask } from './tasks-controller.js'
 import { previewFrontendSession } from '../frontend-session-provider.js'
-import { formatApprovalFacts } from '../format/approval-renderers.js'
+import { approvalDetail, focusedApproval } from './approval-view.js'
 import { editDraftInEditor } from '../external-editor.js'
 import type { FrontendPreferences } from '../frontend-preferences.js'
 import type { FrontendAction } from '../keybindings.js'
-import { executionFact, type ExecutionFact } from '../format/execution-facts.js'
+import { collectProjectSkips } from './project-skips.js'
+import { displayText, displayToolInput, historyText } from '../ui-history.js'
+import { extractWriteFilePaths } from '../../tools/write-tool-helpers.js'
+import { turnOutcome, type TurnOutcome } from '../format/turn-outcome.js'
+import { executionExcerpt, executionFact, type ExecutionFact } from '../format/execution-facts.js'
 import { toolExpandHint } from '../truncation-marker.js'
 import { MAX_IMAGES } from './image-attach.js'
 import { looksLikeFilePath } from './path-like.js'
@@ -56,7 +60,7 @@ import type { TuiPerfMonitor, TuiPerfSummary } from './perf-monitor.js'
 import { ToolGroupController, type PendingToolMeta } from './tool-group-controller.js'
 import { flushPendingAssistantText } from './assistant-text-barrier.js'
 import { OverlayController } from './overlay-controller.js'
-import { ApprovalIntentController, approvalTargetsOutOfWorkspace } from './approval-intent-controller.js'
+import { ApprovalIntentController } from './approval-intent-controller.js'
 import { MetricsGlanceController } from './metrics-glance-controller.js'
 import { StreamRenderController } from './stream-render-controller.js'
 import { InputController } from './input-controller.js'
@@ -90,18 +94,17 @@ import { getTheme, getActiveThemeName, type RivetTheme } from '../theme.js'
 import { formatUserMessage } from '../format/user-message.js'
 import { formatAskUserQuestion } from '../format/ask-user-question.js'
 import { formatCollapsedToolDetailLine, formatToolCard, formatToolCardLive, toolCardTitle } from '../format/tool-card.js'
-import { formatCollapsedGroup, formatCollapsedGroupLive, CollapsedReadSearchBuffer, isCollapsibleTool, type CollapsedReadSearchGroup } from '../format/collapsed-read-search.js'
-import { formatCollapsedBashGroup, formatCollapsedBashGroupLive, isCollapsibleBashCommand, type CollapsedBashGroup } from '../format/collapsed-bash.js'
-import { formatCollapsedProcess, formatCollapsedProcessDetails } from '../format/collapsed-process.js'
-import { formatApprovalPromptLayout } from '../format/approval-renderers.js'
-import { outOfWorkspaceFilePaths } from '../../agent/tool-pipeline.js'
+import { formatToolDetail } from '../format/tool-detail.js'
+import { formatCollapsedGroup, formatCollapsedGroupLive, isCollapsibleTool } from '../format/collapsed-read-search.js'
+import { formatCollapsedBashGroup, formatCollapsedBashGroupLive, isCollapsibleBashCommand } from '../format/collapsed-bash.js'
+import { formatCollapsedProcess } from '../format/collapsed-process.js'
 import { formatThinking } from '../format/thinking.js'
 import { ThinkingReviewStore } from './thinking-review.js'
-import { formatPromptFooter } from '../format/prompt-footer.js'
+import { homeLanguage } from '../font-presets.js'
+import { formatPromptFooter, formatRuntimeFooter, promptPlaceholder, formatQueuePeek, formatBackgroundActivity } from '../format/prompt-footer.js'
 import { formatGlanceLeft, formatGlanceRight, formatPermissionModeLine, resolveStarDomainDisplay } from '../format/glance-bar.js'
 import { formatWorkspacePath, formatWorkspaceTelemetry } from '../format/workspace-chrome.js'
 import { remainingSec, shouldFire } from '../plan-auto-approve.js'
-import { STAR_DOMAINS } from '../../agent/star-domain.js'
 import { starDomainRegistry } from '../../agent/star-domain-registry.js'
 import { formatTaskList } from '../format/task-list.js'
 import { formatContextHints } from '../format/context-hints.js'
@@ -140,11 +143,12 @@ import { existsSync } from 'node:fs'
 import { parseMentions } from '../mention-parser.js'
 import { parseMissionDraft, shouldPreviewContract, formatContractPreview, type MissionDraft } from '../mission-draft.js'
 import { truncateToDisplayWidth, displayWidth, ambiguousWideEnabled } from '../width.js'
-import { boxCharsFor, boxInnerWidth } from '../box-chars.js'
-import { useAsciiGlyphs } from '../term-caps.js'
+import { inputFrame } from '../format/input-frame.js'
+import { boxCharsFor } from '../box-chars.js'
+import { useAsciiBorders, useAsciiGlyphs } from '../term-caps.js'
 import { appendHistoryAsync, nextHistoryAfterSubmit } from '../history.js'
 import { renderPager, renderStarmap, renderCommandPalette, followListWindow, renderChronicle, renderTasks, renderDomainPicker, renderDomainGenesisCard, genesisCardMaxScroll, renderModelPicker, renderThemePicker, renderChoicePanel, renderPlanPicker, renderConnect, renderInitFlow, MODEL_PICKER_EFFORT_LEVELS, stepModelPickerEffort, normalizeModelPickerEffort, type ModelPickerEffort } from '../format/overlay.js'
-import type { PagerData, StarmapData, PaletteData, ChronicleData, TasksData, TasksGroup, TasksWorkerRow, DomainPickerData, ModelPickerData, ThemePickerData, ChoicePanelData, PlanPickerData, ChoiceEntry, ConnectOverlayData, InitOverlayData } from '../format/overlay.js'
+import type { PagerData, StarmapData, PaletteData, ChronicleData, TasksData, DomainPickerData, ModelPickerData, ThemePickerData, ChoicePanelData, PlanPickerData, ChoiceEntry, ConnectOverlayData, InitOverlayData } from '../format/overlay.js'
 import { ConnectFlow, DIY_PENDING_KEY_REF, type ConnectCommit, type ConnectProviderRef, type ConnectStepResult } from '../connect-flow.js'
 import { VisionOnboardingFlow, type VisionCandidate, type VisionOnboardingRequest, type VisionOnboardingResult } from '../vision-onboarding-flow.js'
 import { TokenLedgerConnect } from '../token-ledger-connect.js'
@@ -170,12 +174,7 @@ import { searchHistory, loadHistory } from '../history.js'
 // helpers slated to move into a TUI format/util module when TuiApp is split;
 // `app-core.test.ts` pins their behavior so the extraction stays observably
 // identical. (The full class still needs a TTY harness — deferred to that work.)
-export function formatElapsedShort(ms: number): string {
-  if (ms < 60000) return `${Math.floor(ms / 1000)}s`
-  const mins = Math.floor(ms / 60000)
-  const secs = Math.floor((ms % 60000) / 1000)
-  return `${mins}m${secs}s`
-}
+export { formatElapsedShort } from '../format/activity-notice.js'
 
 /**
  * live region 行上限：终端高度感知（`min(28, rows - 1)`）。
@@ -262,8 +261,7 @@ function draftSecretRef(presetKey?: string): string {
   return presetKey ? `draft-${presetKey}` : DIY_PENDING_KEY_REF
 }
 
-// 线框字符集与框体宽度公式已下沉到 src/tui/box-chars.ts —— 首屏欢迎框要与
-// 输入框逐列等宽，公式必须只有一份。此处再导出保持既有引用路径不变。
+// Re-export the welcome and panel glyphs for existing consumers.
 export { boxCharsFor }
 
 // ── State types ────────────────────────────────────────────────
@@ -326,8 +324,8 @@ import type { JobEvent } from '../../tools/job-store.js'
 import { WorkerMirrorStore } from '../worker-mirror.js'
 import { formatWorkerView } from '../format/worker-view.js'
 import { shortOrderLabel } from '../../tools/worker-activity-stream.js'
-import { profileLabel, authorityStarName } from '../format/profile-labels.js'
-import { formatTokenCount, isReducedMotion } from '../format/spinner-status.js'
+import { workerNotice, jobNotice, type ActivityNotice } from '../format/activity-notice.js'
+import { isReducedMotion } from '../format/spinner-status.js'
 import { formatElapsed } from '../tool-elapsed.js'
 import { WatchdogRecoveryPolicy } from '../../agent/watchdog-recovery-policy.js'
 import { ZEN_UNLOCK } from '../../agent/zen-mode.js'
@@ -433,9 +431,15 @@ export class TuiApp {
   private mainTaskStopped = false
   private mainTaskEnded?: number
   private mainTaskFailed = false
+  private mainOutcome?: TurnOutcome
+  private readonly declinedRequests = new Set<string>()
+  private readonly writtenPaths = new Set<string>()
+  private forcedStop?: 'max-turns' | 'wedged-loop' | 'no-answer'
+  private unexecuted = false
   /** 空闲期 CPR 探针定时器（2s，unref'd）——idle 无 ticker，靠它检出外来写入污染。 */
   private cprProbeTimer: ReturnType<typeof setInterval> | null = null
   /** TUI 存活期 stderr 护栏（游离 stderr 文本走 commit 通道，防污染 live region）。 */
+  private projectSkips?: ReturnType<typeof collectProjectSkips>
   private outputGuard: OutputGuard | null = null
   /**
    * 输出冻结（Ctrl+S 切换，Ctrl+Q 解冻别名）——触摸终端（Termux 等）上滚动
@@ -469,6 +473,7 @@ export class TuiApp {
   private processHintShown = false
   private waitingForModel = false
   private retryUntil = 0
+  private retryLabel = ''
   /** W-B2: overlay navigation + data providers + exec callbacks */
   private overlayController = new OverlayController()
   /** /connect provider-setup wizard: state machine + live input buffer + error. */
@@ -516,7 +521,7 @@ export class TuiApp {
   /** 获取后台 job 日志文本的回调（main.ts 接线 agent.jobs.logs） */
   private jobLogs: ((jobId: string) => string | null) | null = null
   /** 已提交过「启动」行的 job id——防重复起跑提示（幂等） */
-  private jobsSeenStart = new Set<string>()
+
   /** team_orchestrate 运行中的实时 TeamPanel（计划 DAG，运行态由 fleet 叠加）。
    *  从流式块中拦截的初始编码面板解码而来；终态委派到 scrollback 后清空。 */
   private liveTeamModel: TeamPanelModel | null = null
@@ -858,6 +863,7 @@ export class TuiApp {
    *  残留在欢迎屏上方形成重影。 */
   private started = false
   private workspaceWelcomeCommitted = false
+  private homeActive = false
   /** Ctrl+X leader key 待处理状态（用于 ctrl+x r 打开右侧面板） */
   private sidePanelLeaderPending = false
   private sidePanelLeaderTimer: ReturnType<typeof setTimeout> | null = null
@@ -893,6 +899,7 @@ export class TuiApp {
   /** 协同建议（/team /scout /council 输入时情境提示）——见 engine/orchestration-hint.ts。 */
   private readonly orchHint: OrchestrationHint
   /** 输入框最近一次获得焦点的时间戳，用于 Ctrl+V 剪贴板图片防抖 */
+  private windowFocused = true
   private lastInputFocusAt = 0
   /** overlay 退出回放排队的主屏 commit 时抑制每个条目的 renderLive，最后统一画一帧。 */
   private suppressCommitRender = false
@@ -932,6 +939,8 @@ export class TuiApp {
     onPerfSummary?: (summary: TuiPerfSummary) => void
     /** 协同建议开关（ui.orchestrationHint / RIVET_ORCHESTRATION_HINT 关闭时传 false；默认开）。 */
     orchestrationHint?: boolean
+    /** A raw-mode picker owns stdin until start() in the interactive CLI. */
+    deferInputUntilStart?: boolean
   }) {
     // theme is now a dynamic getter — always reads current activeTheme
     this.stdout = options.stdout
@@ -972,12 +981,19 @@ export class TuiApp {
       },
     })
     this.input = new InputHandler({ stdin: options.stdin, mode: 'input' })
+    if (options.deferInputUntilStart) this.input.setSuspended(true)
+    this.input.onFocus(focused => {
+      this.windowFocused = focused
+      if (this.approvalIntentController.approvalPending) {
+        this.approvalIntentController.clearChoice()
+        this.renderLive()
+      }
+    })
     this.input.onCpr((row, col) => this.live.noteCpr(row, col))
     this.resize = new ResizeHandler({ stdout: options.stdout })
     this.inputController.inputHistory = options.history ?? []
     this.inputLine = new InputLine({
       history: options.history,
-      placeholder: '询问任何事，或 / 唤起命令',
       // 输入变化（含 setValue 程序化写入）实时刷新 slash 菜单状态；
       // 渲染仍由 handleKey 返回事件 / 显式 renderLive 驱动。
       onChange: (value) => {
@@ -1013,14 +1029,13 @@ export class TuiApp {
     this.streamRenderer = new StreamRenderer({
       commit: (ansi) => {
         this.commitAbove(() => {
-          if (!this.streamRenderController.assistantHeaderDone) {
-            this.commitAssistantHeader()
-          }
-          this.commit.write({ text: ansi, trailingNewline: true })
+          const lead = this.assistantLead()
+          this.streamRenderController.assistantHeaderDone = true
+          this.commit.write({ text: lead + ansi, trailingNewline: true })
           this.state.committedCount++
         })
       },
-      getColumns: () => this.columns,
+      getColumns: () => Math.max(2, this.columns - displayWidth(this.assistantLead(), { ambiguousAsWide: ambiguousWideEnabled() })),
       getTheme: () => this.theme,
       getThemeKey: () => getActiveThemeName(),
       perfMonitor: this.perfMonitor,
@@ -1064,6 +1079,7 @@ export class TuiApp {
       if (this.overlay.activeId() === 'ui-history') this.overlay.rerender()
       else this.writeBatcher.schedule()
     }, text => this.commitStatic(text))
+    if (options.cwd) this.frontend.setWorkspace(options.cwd)
     this.workflow = new FrontendWorkflow(this.inputLine, {
       action: action => this.performFrontendAction(action), renderer: mode => {
         const settings = this.overlay.activeId() === 'settings'
@@ -1090,11 +1106,12 @@ export class TuiApp {
     this.input.onMouse(event => {
       if ((!this.frontend.isFullscreen && this.overlay.activeId() !== 'ui-history') || !this.workflow.preferences.mouse || this.editorActive) return
       mouse.handle(event, { session: this.frontend, line: this.inputLine, overlay: this.overlay, controller: this.overlayController,
-        columns: this.columns, render: () => this.renderLive(), key: name => this.handleOverlayKey({ char: '', name }),
+        render: () => this.renderLive(), key: name => this.handleOverlayKey({ char: '', name }),
         copy: () => this.copyFrontendSelection(), copyOnSelect: this.workflow.preferences.copyOnSelect, message: text => this.commitStatic(text),
         copyComposer: () => this.copyComposerSelection() })
     })
     this.resize.onResize((cols, rows) => {
+      this.approvalIntentController.clearChoice()
       this.columns = cols
       this.rows = rows
       this.live.setMaxRows(liveMaxRowsFor(rows))
@@ -1105,6 +1122,11 @@ export class TuiApp {
     // 审批/意图/overlay 模式下不处理粘贴——粘贴文本会"穿透"到输入框，
     // 退出模式后出现幽灵文本。
     this.input.onPaste(async (text) => {
+      if (this.input.getMode() === 'approval') {
+        this.approvalIntentController.clearChoice()
+        this.renderLive()
+        return
+      }
       this.cancelFileCompletionQuery()
       const generation = this.inputHandoffGeneration
       if (this.terminalRestored || this.editorActive) return
@@ -1220,52 +1242,13 @@ export class TuiApp {
         if (!this.frontend.handleHistoryKey(key)) this.deactivateOverlay()
         return
       }
-      // ── Approval mode short-circuit (顶部，先于一切普通输入) ──
-      // 审批态只解析审批动作，绝不落入 slash / inputLine —— 杜绝 Enter 双触发
-      if (!this.overlay.isActive() && this.input.getMode() === 'approval' && this.approvalIntentController.approvalPending) {
-        const c = key.char.toLowerCase()
-        if (key.name === 'ctrl_c') {
-          this.resolveApproval(false)
-          // 继续走下方全局 ctrl_c（abort / exit）
-        } else {
-          const ctrl = this.approvalIntentController
-          // 选项数与 formatApprovalPrompt 的渲染口径一致：已给过解释就没有「解释风险」行；
-          // 工作区外路径审批多一个「批准并记住此目录」。
-          const hasRisk = !!(ctrl.riskExplanation || ctrl.riskExplainPending)
-          const optionCount = (hasRisk ? 3 : 4) + (ctrl.showRememberOption ? 1 : 0)
-          if (key.name === 'up' || key.name === 'down') {
-            const delta = key.name === 'up' ? -1 : 1
-            ctrl.approvalOptionIndex = (ctrl.approvalOptionIndex + delta + optionCount) % optionCount
-            this.renderLive()
-          } else if (key.name === 'return') {
-            // Enter 按光标行分发；y/n/e/r/^E 直达键与光标确认等价。
-            if (ctrl.approvalOptionIndex === 0) this.resolveApproval({ approved: true })
-            else if (ctrl.approvalOptionIndex === 1) this.resolveApproval(false)
-            else if (ctrl.approvalOptionIndex === 2) this.enterApprovalEditMode()
-            else if (ctrl.showRememberOption && ctrl.approvalOptionIndex === 3) this.resolveApproval({ approved: true, remember: true })
-            else if (ctrl.showRememberOption && ctrl.approvalOptionIndex === 4) this.requestRiskExplanation()
-            else this.requestRiskExplanation()
-          } else if (c === 'v') {
-            this.openTextDetail(`等待审批 · ${ctrl.approvalPending!.name} · 只读全文`, formatApprovalFacts(ctrl.approvalPending!.name, ctrl.approvalPending!.runtimeContext ? { ...ctrl.approvalPending!.input, runtimePreview: ctrl.approvalPending!.runtimeContext } : ctrl.approvalPending!.input, this.columns, this.theme).join('\n'))
-          } else if (c === 'y') this.resolveApproval({ approved: true })
-          else if (key.name === 'escape' || c === 'n') this.resolveApproval(false)
-          else if (key.name === 'ctrl_e') this.requestRiskExplanation()
-          else if (c === 'e') this.enterApprovalEditMode()
-          else if (c === 'r' && ctrl.showRememberOption) this.resolveApproval({ approved: true, remember: true })
-          // 其余按键在审批态一律吞掉，不污染输入框。
-          return
-        }
-      }
+      if (this.handleApprovalKey(key)) return
 
-      // ── Approval edit mode short-circuit ──
-      // 编辑工具入参模式：Enter 解析 JSON → approve with editedInput，
-      // Esc 回到审批 y/n 提示。其余键落入 InputLine 正常编辑。
+      // 编辑仅更新待批参数，提交前必须再次明确选择。
       if (this.approvalIntentController.approvalEditMode && this.approvalIntentController.approvalPending) {
         if (key.name === 'ctrl_c') {
           this.resolveApproval(false)
-          this.approvalIntentController.approvalEditMode = false
-          this.approvalIntentController.approvalEditError = ''
-          // 继续走下方全局 ctrl_c（abort / exit）
+          return
         } else if (key.name === 'escape') {
           // Back to approval mode
           this.approvalIntentController.approvalEditMode = false
@@ -1278,13 +1261,16 @@ export class TuiApp {
           // Try to parse edited JSON
           try {
             const edited = JSON.parse(this.inputLine.value)
+            if (this.approvalIntentController.masked && /\*\*\*|data:\[redacted\]/.test(JSON.stringify(edited))) {
+              throw new Error('请替换或移除隐藏值 ***')
+            }
             if (!edited || typeof edited !== 'object' || Array.isArray(edited)) throw new Error('参数必须是JSON对象')
             this.approvalIntentController.approvalEditMode = false
             this.approvalIntentController.approvalEditError = ''
             this.approvalIntentController.approvalPending!.input = edited
             this.approvalIntentController.editedInput = edited
             this.approvalIntentController.resetRiskExplanation()
-            this.approvalIntentController.showRememberOption = this.sessionCwd !== undefined && approvalTargetsOutOfWorkspace(this.sessionCwd, this.approvalIntentController.approvalPending!.name, edited)
+            this.approvalIntentController.updateScope(this.sessionCwd)
             this.restoreApprovalDraft()
             this.input.setMode('approval')
             this.renderLive()
@@ -1559,7 +1545,7 @@ export class TuiApp {
         return
       }
       // ── W4a: Up 箭头取回最近 queued 消息到输入框编辑 ─────────
-      if (key.name === 'up' && !this.inputLine.value && this.steerBuffer.hasPending()) {
+      if (key.name === 'up' && !this.inputLine.value && !this.inputLine.images.length && this.steerBuffer.hasPending()) {
         const entry = this.steerBuffer.popLastEntry()
         if (entry) {
           this.inputLine.setValue(entry.text)
@@ -1612,6 +1598,7 @@ export class TuiApp {
         this.writeBatcher.schedule()
       },
       onTextDelta: (text) => {
+        this.projectSkips?.flush()
         this.frontend.textDelta(text)
         if (this.perfMonitor?.enabled) this.perfMonitor.measure('delta', () => this.handleTextDelta(text))
         else this.handleTextDelta(text)
@@ -1620,37 +1607,54 @@ export class TuiApp {
         if (this.perfMonitor?.enabled) this.perfMonitor.measure('delta', () => this.handleThinkingDelta(thinking))
         else this.handleThinkingDelta(thinking)
       },
-      onToolUse: (id, name, input) => { this.frontend.toolUse(id, name, input); this.handleToolUse(id, name, input) },
+      onToolUse: (id, name, input) => {
+        this.projectSkips?.flush()
+        const preview = displayToolInput(input)
+        this.frontend.toolUse(id, name, preview)
+        this.handleToolUse(id, name, preview)
+      },
       onToolResult: (id, name, result, isError, rawPath, uiContent, evidence) => {
-        const fact = isError === undefined ? undefined : executionFact(evidence, this.toolGroupController.getPending(id)?.input)
-        if (isError === false && result.startsWith('Sensitive-area preflight required.')) {
-          this.frontend.record({ kind: 'notice', toolId: id, name, text: result }); this.commitStatic(color(result, this.theme.warning)); return
+        if (this.frontend.hasCompleted(id)) return
+        if (isError !== undefined && evidence?.disposition === 'denied' && this.declinedRequests.delete(id)) {
+          // The decision already owns the terminal row. Retire the pending tool without a second error.
+          this.frontend.finishWithoutRecord(id)
+          this.toolGroupController.deletePending(id)
+          this.toolGroupController.deleteAccumulated(id)
+          this.toolTailCache.delete(id)
+          this.settleToolGroups()
+          this.writeBatcher.flushNow()
+          return
+        }
+        if (evidence?.disposition) this.unexecuted = true
+        const fact = isError === undefined ? undefined : executionFact(evidence, this.toolGroupController.getPending(id)?.input, isError)
+        if (evidence?.notice === 'sensitive-preflight') {
+          this.commitStatic(color(historyText(result), this.theme.warning))
+          return
         }
         if (isError !== undefined) {
           // 提问卡由决策面板结算时统一落历史（见 handleToolResult）：这里只推进
           // 前端工具记账，不让卡片以「工具结果」形态提前进入历史。
-          if (name === 'ask_user_question' && !isError) this.frontend.deferAskResult(id)
+          if (name === 'ask_user_question' && !isError) this.frontend.finishWithoutRecord(id)
           else this.frontend.toolResult(id, name, result, isError, rawPath, uiContent, fact)
         }
         this.handleToolResult(id, name, result, isError, rawPath, uiContent, fact)
       },
       onTurnComplete: (usage, turnNumber, isFinal, summary, _continuationReason, stopReason) => {
+        this.projectSkips?.flush()
         this.frontend.flushText()
-        const status = (summary as { verificationStatus?: unknown } | undefined)?.verificationStatus
-        const issue = status === 'failed' ? '验证失败' : status === 'blocked' ? '验证受阻' : undefined
-        void this.handleTurnComplete(usage, turnNumber, isFinal ?? true, stopReason, issue)
+        void this.handleTurnComplete(usage, turnNumber, isFinal ?? true, stopReason, summary as Partial<import('../../agent/evidence-types.js').EvidenceSummary> | undefined)
       },
       onModelRetry: (info) => {
-        // agent 层重连可见性（dsh 式）：此前 TUI 对 reconnecting 零呈现（'working'
-        // 相位的 reason 不进 spinner），429/503 退避期间会话像卡死。静态警告行
-        // 与 stop-reason/convergence-warning 同族。
+        this.setPhase('streaming')
+        this.waitingForModel = true
         this.retryUntil = Date.now() + Math.max(0, info.nextDelayMs ?? 0)
-        const wait = info.nextDelayMs && info.nextDelayMs > 0 ? ` · 等待 ${Math.ceil(info.nextDelayMs / 1000)}s` : ''
-        this.commitStatic(color(`⚠ 模型请求中断（${errorCategoryLabel(info.category)}），${info.attempt}/${info.maxAttempts} 次重试${wait}`, this.theme.warning))
+        this.retryLabel = `等待模型重试 · ${info.attempt}/${info.maxAttempts} · ${errorCategoryLabel(info.category)}`
+        if (this.screenReader || this.retryUntil <= Date.now()) this.commitStatic(color(this.retryLabel, this.theme.warning))
+        this.writeBatcher.flushNow()
       },
-      onError: (error) => { this.mainTaskFailed = true; this.mainTaskEnded = Date.now(); this.frontend.flushText(); this.frontend.record({ kind: 'error', text: error.message, isError: true }); this.handleError(error) },
+      onError: (error) => this.handleError(error),
       onAbort: (reason) => this.handleAbort(reason),
-      onApprovalRequired: async (id, name, input, context) => { this.frontend.flushText(); this.frontend.record({ kind: 'approval', toolId: id, name, input, text: `等待审批 · ${name}` }); return this.handleApprovalRequired(id, name, input, context) },
+      onApprovalRequired: async (id, name, input, context) => { this.frontend.flushText(); return this.handleApprovalRequired(id, name, input, context) },
       onCheckpoint: (hash) => this.handleCheckpoint(hash),
       onPhaseChange: (phase, detail) => {
         // stop-reason: surface guard-forced stops (max-turns / wedged-loop /
@@ -1660,7 +1664,10 @@ export class TuiApp {
         // source is skipped here because onAutonomyCheckpoint renders the
         // richer digest card for it.
         if (phase === 'stop-reason') {
-          if (detail?.source === 'no-answer') this.mainTaskFailed = true
+          const source = detail?.source
+          if (source === 'no-answer' || (detail?.voluntary === false && (source === 'max-turns' || source === 'wedged-loop'))) {
+            this.forcedStop = source
+          }
           if (detail?.voluntary === false && detail.source !== 'checkpoint') {
             const label = phaseStatusLabel(phase, detail)
             if (label) this.commitStatic(color(label, this.theme.warning))
@@ -1729,24 +1736,88 @@ export class TuiApp {
 
   // ── Approval resolution ─────────────────────────────────────
 
+  private handleApprovalKey(key: KeyPress): boolean {
+    const ctrl = this.approvalIntentController
+    const request = ctrl.approvalPending
+    if (!request || ctrl.approvalEditMode || this.overlay.isActive()) return false
+    if (ctrl.deferred) {
+      const completing = this.inputController.fileCompletion || this.inputController.slashMenu.open
+      if (key.name === 'f9' || (key.name === 'tab' && !completing && !this.inputLine.selectedText)) {
+        this.cancelFileCompletionQuery()
+        this.inputHandoffGeneration++
+        ctrl.deferred = false
+        ctrl.clearChoice()
+        this.input.setMode('approval')
+        this.renderLive()
+        return true
+      }
+      // Let the completion owner finish its selection, but never submit a draft into a gate.
+      return key.name === 'return' && !completing
+    }
+    // Resize notifications are debounced. Never confirm a choice from an unseen or obsolete frame.
+    if (!this.started || this.terminalRestored || this.editorActive ||
+        (this.stdout.columns && this.stdout.columns !== this.columns) || (this.stdout.rows && this.stdout.rows !== this.rows)) {
+      ctrl.clearChoice()
+      this.renderLive()
+      if (key.name !== 'escape' && key.name !== 'ctrl_c' && key.char.toLowerCase() !== 'n') return true
+    }
+    const action = ctrl.choose(key, this.input.isSingleKey(key), this.windowFocused)
+    if (action === 'decline') this.resolveApproval(false)
+    else if (action === 'approve') this.resolveApproval({ approved: true })
+    else if (action === 'remember') this.resolveApproval({ approved: true, remember: true })
+    else if (action === 'edit') this.enterApprovalEditMode()
+    else if (action === 'explain' && this.riskExplainer) void ctrl.explain(this.riskExplainer, () => this.renderLive())
+    else if (action === 'detail') {
+      const content = approvalDetail(ctrl, this.sessionCwd, this.theme)
+      this.openTextDetail(`等待审批 · ${request.name} · 只读全文`, content)
+      ctrl.reviewed = this.overlay.activeId() === 'pager'
+    }
+    this.renderLive()
+    return true
+  }
+
   private restoreApprovalDraft(): void {
     this.inputHandoffGeneration++
     if (this.approvalDraft) this.inputLine.restore(this.approvalDraft)
     this.approvalDraft = null
   }
 
+  private archiveApproval(request: import('./approval-intent-controller.js').PendingApproval, decision: 'approved' | 'declined' | 'cancelled' | 'expired', remember = false): void {
+    const approved = decision === 'approved'
+    if (!approved) {
+      this.unexecuted = true
+      this.declinedRequests.add(request.id)
+    }
+    const label = approved ? (remember ? '已批准 · 请求记住目录' : '已批准一次')
+      : decision === 'declined' ? '已拒绝 · 未执行' : decision === 'expired' ? '已过期 · 未执行' : '已取消 · 未执行'
+    const path = request.input.file_path
+    const target = this.sessionCwd && typeof path === 'string' && (path.startsWith(this.sessionCwd + '/') || path.startsWith(this.sessionCwd + '\\'))
+      ? path.slice(this.sessionCwd.length + 1) : path
+    const text = historyText([label, request.name, typeof target === 'string' ? target : ''].filter(Boolean).join('  ')).replace(/\s+/g, ' ')
+    this.frontend.record({ kind: 'approval', toolId: request.id, name: request.name, decision, attention: !approved, text })
+    this.commitBlock(color(this.clampLine(text, this.columns), approved ? this.theme.muted : this.theme.warning))
+  }
+
   private resolveApproval(result: ApprovalResult | boolean): void {
     if (!this.approvalIntentController.approvalPending) return
     this.restoreApprovalDraft()
     const approved = typeof result === 'boolean' ? result : result.approved
-    if (approved && this.approvalIntentController.editedInput) result = { ...(typeof result === 'object' ? result : { approved }), editedInput: this.approvalIntentController.editedInput }
+    const edited = this.approvalIntentController.editedInput
+    if (approved && edited) {
+      result = { ...(typeof result === 'object' ? result : { approved }), editedInput: edited }
+      const id = this.approvalIntentController.approvalPending.id
+      const preview = displayToolInput(edited)
+      this.toolGroupController.updateInput(id, preview)
+      this.frontend.updateToolInput(id, preview)
+    }
     this.approvalIntentController.editedInput = undefined
     if (!approved) this._lastApprovalDeniedAt = Date.now()
-    this.approvalIntentController.shift()!.resolve(result)
-    this.approvalIntentController.approvalEditMode = false
-    this.approvalIntentController.approvalEditError = ''
+    const request = this.approvalIntentController.shift()!
+    // A commit can synchronously redraw, so install the next request's facts first.
     if (this.approvalIntentController.approvalPending) this.activateApproval()
     else { this.input.setMode('input'); this.input.setEscapeImmediate(this.decisions.focused) }
+    this.archiveApproval(request, approved ? 'approved' : 'declined', typeof result === 'object' && !!result.remember)
+    request.resolve(result)
     this.renderLive()
   }
 
@@ -1754,10 +1825,13 @@ export class TuiApp {
   private enterApprovalEditMode(): void {
     if (!this.approvalIntentController.approvalPending) return
     this.inputHandoffGeneration++
+    this.approvalIntentController.clearChoice()
+    this.approvalIntentController.deferred = false
     this.approvalDraft = this.inputLine.snapshot()
     this.approvalIntentController.approvalEditMode = true
     this.approvalIntentController.approvalEditError = ''
-    this.inputLine.setValue(JSON.stringify(this.approvalIntentController.approvalPending.input, null, 2))
+    if (this.approvalIntentController.masked) this.approvalIntentController.approvalEditError = '请替换或移除隐藏值 ***'
+    this.inputLine.setValue(JSON.stringify(this.approvalIntentController.preview, null, 2))
     this.input.setMode('input')
     this.renderLive()
   }
@@ -1771,17 +1845,15 @@ export class TuiApp {
     this.activateOverlay('permissions')
   }
   getFrontendPreferences(): FrontendPreferences { return this.workflow.preferences }
-  setWorkspaceWelcome(content: string[] | ((columns: number, availableRows: number) => string[]), full = false): void {
+  setWorkspaceWelcome(content: string[] | ((columns: number, availableRows: number) => string[]), options: boolean | { home: boolean } = false): void {
+    this.homeActive = typeof options === 'object' && options.home
     const normalize = (lines: string[], branded: boolean) => branded ? lines : lines.slice(1).filter((line, i, rows) => line || i > 0 && i < rows.length - 1)
     if (typeof content === 'function') {
       this.frontend.welcomeLines = []
-      this.frontend.welcomeRenderer = (columns, availableRows) => {
-        const lines = content(columns, availableRows)
-        return normalize(lines, lines[0] === '')
-      }
+      this.frontend.welcomeRenderer = content
     } else {
       this.frontend.welcomeRenderer = undefined
-      this.frontend.welcomeLines = normalize(content, full)
+      this.frontend.welcomeLines = normalize(content, options === true)
     }
     this.renderLive()
   }
@@ -1807,7 +1879,29 @@ export class TuiApp {
     })
     return true
   }
+  private uiHistoryPath?: string
   async setUIHistorySession(path: string, priorMessages = false): Promise<void> {
+    this.projectSkips?.flush()
+    if (this.uiHistoryPath && this.uiHistoryPath !== path) {
+      this.cvmNotices.clear()
+      this._runGen++
+      this.rejectPendingApprovals('expired')
+      this.settleToolGroups()
+      this.resetRunLocalState()
+      this.toolGroupController = new ToolGroupController()
+      this.thinkingReview.clear()
+      this.state.thinkingText = ''
+      this.state.isThinking = false
+      this.state.isStreaming = false
+      this.agentBusy = false
+      this.currentTaskTitle = ''
+      this.viewingWorkerId = null
+      this.streamRenderer.reset()
+      this.blockWriter.discard()
+      this.setPhase('idle')
+      if (this.overlay.activeId() === 'pager' || this.overlay.activeId() === 'ui-history') this.deactivateOverlay()
+    }
+    this.uiHistoryPath = path
     this.commitProcessSummary()
     this.processHintShown = false
     // 换会话前把悬着的提问归档进**当前**（旧）会话历史——frontend 尚未切到新
@@ -1823,7 +1917,10 @@ export class TuiApp {
   private openTextDetail(title: string, content: string): void {
     this.detailReturn = this.overlay.activeId() === 'chronicle' ? { id: 'chronicle', nav: { ...this.overlayController.nav() } } : undefined
     this.detailPagerCache = undefined
-    this.detailPager = { title, content, page: 0, footerHints: [['↑↓', '逐行'], ['PgUp/PgDn', '半屏'], ['Esc', '返回']] }
+    const en = homeLanguage(this.workflow.preferences.homeLanguage) === 'en'
+    this.detailPager = { title, content, page: 0, footerHints: en
+      ? [['↑↓', 'Line'], ['PgUp/PgDn', 'Half page'], ['Esc', 'Back']]
+      : [['↑↓', '逐行'], ['PgUp/PgDn', '半屏'], ['Esc', '返回']] }
     this.overlayController.resetNav()
     this.activateOverlay('pager')
   }
@@ -1912,7 +2009,7 @@ export class TuiApp {
       if (full) this.frontend.stopFullscreen()
       else this.live.clearForCommit()
       this.input.setSuspended(true)
-      this.stdout.write(ANSI.KITTY_KEYBOARD_OFF + '\x1B[?2004l' + ANSI.SHOW_CURSOR)
+      this.stdout.write(ANSI.KITTY_KEYBOARD_OFF + '\x1B[?1004l\x1B[?2004l' + ANSI.SHOW_CURSOR)
       const text = await editDraftInEditor(this.inputLine.expandPastes(draft.value))
       if (this.terminalRestored) return
       this.inputLine.restore(draft)
@@ -1926,7 +2023,7 @@ export class TuiApp {
       this.editorActive = false
       if (!this.terminalRestored) {
         this.input.setSuspended(false)
-        try { this.stdout.write('\x1B[?2004h' + ANSI.KITTY_KEYBOARD_DISAMBIGUATE_ON) } catch { this.restoreClassicRenderer() }
+        try { this.stdout.write('\x1B[?2004h\x1B[?1004h' + ANSI.KITTY_KEYBOARD_DISAMBIGUATE_ON) } catch { this.restoreClassicRenderer() }
         if (full) {
           try { this.frontend.startFullscreen(this.workflow.preferences.mouse) }
           catch (error) { this.restoreClassicRenderer(); this.commitStatic(`编辑器返回后全屏恢复失败，已切经典模式：${(error as Error).message}`) }
@@ -1939,10 +2036,10 @@ export class TuiApp {
 
   private commitWorkspaceWelcome(): void {
     if (!this.started || this.workspaceWelcomeCommitted || this.frontend.isFullscreen) return
-    const welcomeBudget = this.approvalIntentController.approvalPending || this.pendingPlanApproval || this.pendingAskFlow ? 0 : Math.max(0, (this.rows || 24) - 9)
+    const welcomeBudget = this.approvalIntentController.approvalPending || this.pendingPlanApproval || this.pendingAskFlow ? 0 : Math.max(0, (this.rows || 24) - (this.homeActive ? 5 : 9))
     const welcome = this.frontend.renderWelcome(this.columns, welcomeBudget)
     this.workspaceWelcomeCommitted = true
-    if (!welcome.length) return
+    if (!welcome.length) { this.homeActive = false; return }
     try {
       this.commitBlock(welcome.join('\n'))
     } catch (error) {
@@ -1959,10 +2056,11 @@ export class TuiApp {
     // 标记已启动：构造后到 start() 之间的 setter 不再触发渲染，
     // 避免在 main.ts 清屏前画出一版输入框，清屏/flush 偏差时形成顶部重影。
     this.started = true
+    this.input.setSuspended(false)
     this.lastInputFocusAt = Date.now()
     // 启用 bracketed paste（DEC 2004）：粘贴被 200~/201~ 包裹，
     // 避免含 \r 的多行粘贴被逐行当作 Enter 提交、控制字符污染显示。
-    this.stdout.write('\x1B[?2004h')
+    this.stdout.write('\x1B[?2004h\x1B[?1004h')
     // Kitty keyboard protocol flag 1（disambiguate）：请求终端把带修饰键
     // （Shift+Enter 等）以 CSI-u 编码送达，否则 Shift+Enter 与 Enter 同码
     // （裸 \r）无法区分，会被当普通提交。不支持的终端静默忽略该序列。
@@ -1986,6 +2084,12 @@ export class TuiApp {
     this.live.reset()
     // stderr 护栏：TUI 存活期把游离 stderr 文本（LSP/typecheck 告警、unhandled
     // rejection、第三方库）导入 commit 通道，防止直写 TTY 污染 live region。
+    this.projectSkips = collectProjectSkips(() => this.sessionCwd ?? process.cwd(), line => {
+      this.commitProcessSummary()
+      this.frontend.record({ kind: 'notice', name: 'project-skip', text: line })
+      this.commitAbove(() => this.commit.write({ text: color(line, this.theme.warning), trailingNewline: true }))
+      this.writeBatcher.schedule()
+    })
     this.outputGuard = installOutputGuard((text) => {
       this.commitStatic(color(`⚠ ${text}`, this.theme.warning))
     })
@@ -2034,7 +2138,7 @@ export class TuiApp {
     // 入口先规范化图片数组，后续气泡/渲染/回调看到的是同一份。
     images = normalizeSubmitImages(images)
     let trimmed = text.trim()
-    if (trimmed || images?.length) this.inputHandoffGeneration++
+    if (trimmed || images?.length) { this.inputHandoffGeneration++; this.homeActive = false }
     if (/^\/(?:token-ledger|usage)(?:\s|$)/.test(trimmed) && this.slashRegistry.has(trimmed.split(/\s+/)[0]!)) {
       this.inputLine.clearAll(); await this.tryDispatchSlash(trimmed); return
     }
@@ -2308,6 +2412,7 @@ export class TuiApp {
 
   notifyRunSettled(): void {
     this.reviewFollowup?.settled()
+    const wasStopping = this.abortSettling
     this.abortSettling = false
     const backfill = this.abortSteerBackfill
     this.abortSteerBackfill = false
@@ -2328,6 +2433,7 @@ export class TuiApp {
         this.pendingQueueDispatch = true
         this.flushPendingQueueDispatch()
       }
+      if (wasStopping) this.renderLive()
       return
     }
     this.pendingSubmitAfterAbort = null
@@ -2464,11 +2570,19 @@ export class TuiApp {
    * 再调 setGitBranch()。
    */
   setCwd(cwd: string): void {
+    this.projectSkips?.flush()
+    this.frontend.setWorkspace(cwd)
     this.cancelFileCompletionQuery()
     // cwd 变化 = 旧目录的会话面结束：挂着的提问卡先归档再清面板（与
     // setUIHistorySession/dispose 同手法）——只清面板不归档的话，提问在会话内
     // 彻底不可见，直到 dispose 才以「未作答」入历史。
-    if (this.sessionCwd !== cwd) { this.commitProcessSummary(); this.processHintShown = false; this.archiveAskCards(); this.decisions.clear() }
+    if (this.sessionCwd !== cwd) {
+      if (this.sessionCwd) this.rejectPendingApprovals('expired')
+      this.commitProcessSummary()
+      this.processHintShown = false
+      this.archiveAskCards()
+      this.decisions.clear()
+    }
     this.sessionCwd = cwd
   }
 
@@ -2764,7 +2878,7 @@ export class TuiApp {
     // 草稿只存 secrets.json 引用——恢复时物化密钥交给 flow；引用失效（secrets
     // 被清）时传 undefined，normalizeDraft 的降级链会滑回密钥输入步。
     const restoredKey = draft?.collected.keyRef ? readSecret(draft.collected.keyRef) : undefined
-    const flow = new ConnectFlow(existing, draft, restoredKey, currentDefault)
+    const flow = new ConnectFlow(existing, draft, restoredKey, currentDefault, homeLanguage(this.workflow.preferences.homeLanguage))
     // 结构合法但语义不可恢复的草稿（preset 已删等）——顺手清掉，免得反复弹提示。
     if (flow.draftRejected) clearConnectDraft()
     this.connectFlow = flow
@@ -2908,7 +3022,7 @@ export class TuiApp {
   getConnectOverlayData(): ConnectOverlayData {
     const view = this.connectFlow?.view() ?? { kind: 'choice' as const, title: '', options: [] }
     return {
-      view,
+      view, lang: this.connectFlow?.lang,
       input: this.connectInput,
       error: this.connectError,
       selectedIndex: this.overlayController.nav().connectIndex,
@@ -3178,9 +3292,15 @@ export class TuiApp {
     if (!savedDraft) dismissOnboarding()
     // Buffer the notice into scrollback before exiting the overlay, so the
     // deactivate repaint paints a single clean frame (no ghost of the overlay).
-    this.commitStatic(savedDraft
-      ? '已取消服务商配置。进度已存为草稿（密钥单独存于 secrets.json），下次 /connect 可恢复。'
-      : '已取消服务商配置。新会话不再自动弹出本向导——/connect 可随时打开。')
+    if (flow?.lang === 'en') {
+      this.commitStatic(savedDraft
+        ? 'Setup paused. Your key is stored separately. Resume with /connect.'
+        : 'Setup canceled. Use /connect to reopen. Automatic setup is off.')
+    } else {
+      this.commitStatic(savedDraft
+        ? '已取消服务商配置。进度已存为草稿（密钥单独存于 secrets.json），下次 /connect 可恢复。'
+        : '已取消服务商配置。新会话不再自动弹出本向导——/connect 可随时打开。')
+    }
     this.deactivateOverlay()
   }
 
@@ -3237,55 +3357,22 @@ export class TuiApp {
     return this.state.domainName
   }
 
-  /**
-   * Get workers for the `/tasks` overlay.
-   * Reads per-worker state from the fleet read model (fed by onDelegationActivity),
-   * grouped by the spawning delegation tool. Falls back to an empty fleet when no
-   * delegation is in flight.
-   */
   getTasksData(filter?: TasksFilter): TasksData {
     const activeFilter = filter ?? this.overlayController.nav().tasksFilter ?? 'all'
     const now = Date.now()
-    const source = this.fleet.getAllWorkers(now, 'all')
-    const byParent = new Map<string, TasksWorkerRow[]>()
-    for (const w of source) {
-      const arr = byParent.get(w.parentToolId) ?? []
-      arr.push({
-        workerId: w.workerId,
-        shortLabel: w.shortLabel,
-        profile: w.profile,
-        authority: w.authority,
-        status: w.status,
-        activity: w.activity,
-        objective: w.contract?.objective,
-        elapsedMs: w.elapsedMs,
-        toolUseCount: w.toolUseCount,
-        tokenCount: w.tokenCount,
-        unread: w.unread && w.terminal,
-        failureReason: w.failureReason,
-      })
-      byParent.set(w.parentToolId, arr)
-    }
-    const groups: TasksGroup[] = []
-    for (const [parentToolId, workers] of byParent) {
-      const p = activeFilter === 'completed'
-        // completed 分组进度从归档区重新计算
-        ? this.deriveGroupProgress(parentToolId, workers)
-        : this.fleet.getGroupProgress(parentToolId)
-      groups.push({ parentToolId, total: p.total, done: p.done, failed: p.failed, running: p.running, workers })
-    }
-    return projectUnifiedTasks({ groups, filter: activeFilter, completedCount: this.fleet.completedSize() }, {
-      main: this.currentTaskTitle ? { active: this.isAgentActive(), title: this.currentTaskTitle, status: this.isAgentRunSettling() ? 'stopping' : this.approvalIntentController.approvalPending || this.pendingPlanApproval ? 'awaiting-approval' : this.pendingAskFlow ? 'awaiting-input' : this.isAgentActive() ? 'running' : this.mainTaskFailed ? 'failed' : this.mainTaskStopped ? 'stopped' : 'completed', elapsedMs: Math.max(0, (this.mainTaskEnded ?? now) - this.state.turnStartMs) } : undefined,
+    const base = groupFleet(this.fleet.getAllWorkers(now, 'all'), activeFilter)
+    const active = this.isAgentActive()
+    const status = this.isAgentRunSettling() ? 'stopping'
+      : this.approvalIntentController.approvalPending || this.pendingPlanApproval ? 'awaiting-approval'
+        : this.pendingAskFlow ? 'awaiting-input' : active ? 'running'
+          : this.mainOutcome?.status ?? (this.mainTaskFailed ? 'failed' : this.mainTaskStopped ? 'stopped' : 'completed')
+    return projectUnifiedTasks(base, {
+      main: this.currentTaskTitle ? {
+        active, title: this.currentTaskTitle, status, outcome: this.mainOutcome?.label,
+        elapsedMs: Math.max(0, (this.mainTaskEnded ?? now) - this.state.turnStartMs),
+      } : undefined,
       jobs: this.jobsModel.rows(), now,
     })
-  }
-
-  private deriveGroupProgress(parentToolId: string, workers: TasksWorkerRow[]): import('../fleet-registry.js').FleetGroupProgress {
-    const total = workers.length
-    const done = workers.filter(w => w.status === 'completed').length
-    const failed = workers.filter(w => w.status !== 'completed' && w.status !== 'running').length
-    const running = workers.filter(w => w.status === 'running').length
-    return { total, done, failed, running }
   }
 
   /** 当前是否在 pager 中查看某个 worker 的 detail。 */
@@ -3837,15 +3924,15 @@ export class TuiApp {
       return handleTasksKey(key, this.getTasksData(nav.tasksFilter), nav, {
         render: () => this.overlay.rerender(),
         open: row => {
-          if (row.workerId === 'main') this.performFrontendAction('history')
-          else if (row.workerId.startsWith('job:')) this.openJobDetail(row.workerId.slice(4))
+          if (row.owner === 'main') this.performFrontendAction('history')
+          else if (row.owner === 'job') this.openJobDetail(row.workerId.slice(4))
           else this.openWorkerDetail(row.workerId)
         },
         foreground: id => { this.deactivateOverlay(); this.enterWorkerView(id) },
         stop: row => {
           const id = row.workerId
-          if (id === 'main') this.handleAbort()
-          else if (id.startsWith('job:')) this.jobKill?.(id.slice(4))
+          if (row.owner === 'main') this.handleAbort()
+          else if (row.owner === 'job') this.jobKill?.(id.slice(4))
           else if (this.workerKill?.(id)) this.commitStatic(color(`⊗ 已发送停止信号: ${shortOrderLabel(id)}`, this.theme.warning))
           this.overlay.rerender()
         },
@@ -4295,7 +4382,7 @@ export class TuiApp {
         if (this.overlay.activeId() === 'ui-history') this.frontend.setHistoryMouse(false)
         this.stdout.write(ANSI.ALT_SCREEN_OFF)
       }
-      this.stdout.write('\x1B[?2004l')
+      this.stdout.write('\x1B[?1004l\x1B[?2004l')
       // 弹出 Kitty keyboard protocol（与 start() 的 DISAMBIGUATE_ON 成对），
       // 避免把增强键盘状态遗留给 shell/后续程序。
       this.stdout.write(ANSI.KITTY_KEYBOARD_OFF)
@@ -4325,6 +4412,8 @@ export class TuiApp {
       this.fleetReconcileTimer = null
     }
     // 先拆 stderr 护栏：dispose 期间的诊断直写真实 stderr（TUI 已退场，不再破坏布局）。
+    this.projectSkips?.dispose()
+    this.projectSkips = undefined
     this.outputGuard?.dispose()
     this.outputGuard = null
     this.restoreTerminalSync()
@@ -4537,7 +4626,8 @@ export class TuiApp {
     if (this.outputFrozen === frozen) return
     if (frozen) {
       this.enqueueMainCommit(() => {
-        this.stdout.write(color('⏸ 输出已冻结（Ctrl+S 恢复）——期间的新内容会在解冻后补上\n', this.theme.warning))
+        const binding = this.workflow.shortcut(this.workflow.preferences.keymap === 'legacy' ? 'resume' : 'freeze')
+        this.stdout.write(color(`⏸ 输出已冻结 · ${binding} 恢复并显示新内容\n`, this.theme.warning))
       })
       this.outputFrozen = true
       this.live.suppressProbe()
@@ -4687,6 +4777,7 @@ export class TuiApp {
    * 表示写入是否成功。
    */
   private commitUserPrompt(content: string, images?: string[], questionRequestId?: string, deferAnsweredArchive = false): Promise<boolean> | null {
+    this.projectSkips?.flush()
     this.commitProcessSummary()
     // 只归档这次作答/讨论对应的提问；全部归档会把后续排队的活动卡提前落历史。
     // deferAnsweredArchive（idle 直投路径）：「已提交回答」的归档推迟到投递成功后由
@@ -4694,7 +4785,20 @@ export class TuiApp {
     // 却标记已回答的卡。discussion（用户绕过面板发言）与投递结果无关，照常即时刻。
     const requestId = questionRequestId ?? this.decisions.question?.id
     if (requestId && !(deferAnsweredArchive && questionRequestId)) this.archiveAskCards(requestId, questionRequestId ? 'answered' : 'discussion')
-    if (!this.isAgentActive()) { this.currentTaskTitle = content.split('\n')[0]!.slice(0, 80); this.mainTaskFailed = false; this.mainTaskStopped = false; this.mainTaskEnded = undefined }
+    if (!this.isAgentActive()) {
+      this.processHintShown = false
+      this.frontend.resetToolRun()
+      this.currentTaskTitle = content.split('\n')[0]!.slice(0, 80)
+      this.mainTaskFailed = false
+      this.mainTaskStopped = false
+      this.mainTaskEnded = undefined
+      this.mainOutcome = undefined
+      this.writtenPaths.clear()
+      this.unexecuted = false
+      this.forcedStop = undefined
+      this.declinedRequests.clear()
+    }
+
     this.frontend.record({ kind: 'user', text: content + (images?.length ? `\n[${images.length}张图片附件]` : '') })
     const protocol = imageProtocol()
     const withImages = !this.frontend.isFullscreen && images && images.length > 0 && protocol !== 'none'
@@ -4781,7 +4885,7 @@ export class TuiApp {
   private setPhase(phase: ActivityPhase): void {
     this.state.phase = phase
     this.waitingForModel = false
-    if (phase === 'idle' || phase === 'analyzing') this.retryUntil = 0
+    if (phase === 'idle' || phase === 'analyzing' || phase === 'thinking') this.retryUntil = 0
     this.updateTicker()
   }
 
@@ -4791,9 +4895,10 @@ export class TuiApp {
     // 输出冻结期同理——spinner tick 是触摸终端「视口被拽回底部」的元凶之一。
     const active = this.state.phase !== 'idle' && !this.screenReader && !this.outputFrozen
     if (active && !this.streamRenderController.ticker) {
+      const reduced = isReducedMotion()
       this.streamRenderController.ticker = setInterval(() => {
         this.streamRenderController.tick++
-        if (this.metricsGlanceController.domainSyncProvider && this.streamRenderController.tick % 8 === 0) {
+        if (this.metricsGlanceController.domainSyncProvider && (reduced || this.streamRenderController.tick % 8 === 0)) {
           this.syncSessionStarDomainFromAgent()
         }
         // Keep todo panel in sync during long agent runs (not just on tool result / turn boundary).
@@ -4801,7 +4906,7 @@ export class TuiApp {
         // H4：ticker 经 WriteBatcher 调度而非直接 renderLive，与流式 chunk 的渲染在
         // 同一 microtask 合并为单帧；配合 H2 无变化短路，spinner 空转 tick 变廉价。
         this.writeBatcher.schedule()
-      }, 120)
+      }, reduced ? 1000 : 120)
       this.streamRenderController.ticker.unref?.()
     } else if (!active && this.streamRenderController.ticker) {
       clearInterval(this.streamRenderController.ticker)
@@ -4906,8 +5011,9 @@ export class TuiApp {
   }
 
   /** 标记 assistant 响应开始（每段流式输出一次，无需多余标题行） */
-  private commitAssistantHeader(): void {
-    this.streamRenderController.assistantHeaderDone = true
+  private assistantLead(): string {
+    if (this.streamRenderController.assistantHeaderDone || this.screenReader) return ''
+    return color(useAsciiGlyphs() ? '* ' : '✦ ', this.theme.assistantColor)
   }
 
   /** 手动设置 streaming 状态 */
@@ -4930,6 +5036,7 @@ export class TuiApp {
 
   /** 设置模型信息（/model 切换后刷新 GlanceBar 显示） */
   setModelInfo(modelName: string, contextWindow?: number): void {
+    if (this.state.modelName !== modelName) this.homeActive = false
     this.state.modelName = modelName
     if (contextWindow !== undefined) this.metricsGlanceController.contextWindow = contextWindow
     this.forceRedraw()
@@ -5061,6 +5168,7 @@ export class TuiApp {
 
   /** 设置当前审批模式（供 worker pills 显示 badge） */
   setApprovalMode(mode: string): void {
+    if (this._approvalMode !== mode) this.homeActive = false
     this._approvalMode = mode
   }
 
@@ -5309,7 +5417,7 @@ export class TuiApp {
     const group = this.toolGroupController.flushGroup()
     if (!group || group.entries.length === 0) return
     if (!group.entries.some(entry => entry.isError)) {
-      this.toolGroupController.stageProcessReadGroup(group)
+      for (const full of this.toolGroupController.stageProcessReadGroup(group)) this.commitProcessSummary(full)
       return
     }
     this.commitProcessSummary()
@@ -5322,7 +5430,7 @@ export class TuiApp {
     const group = this.toolGroupController.flushBashGroup()
     if (!group || group.entries.length === 0) return
     if (!group.entries.some(entry => entry.isError)) {
-      this.toolGroupController.stageProcessBashGroup(group)
+      for (const full of this.toolGroupController.stageProcessBashGroup(group)) this.commitProcessSummary(full)
       return
     }
     this.commitProcessSummary()
@@ -5331,15 +5439,12 @@ export class TuiApp {
     this.commitBlock(formatted.join('\n'))
   }
 
-  private commitProcessSummary(): void {
-    const process = this.toolGroupController.commitProcess()
+  private commitProcessSummary(process = this.toolGroupController.commitProcess()): void {
     if (!process) return
     flushPendingAssistantText(this.blockWriter, this.streamRenderer)
-    const hint = toolExpandHint(this.workflow.preferences)
-    const formatted = formatCollapsedProcess({ process, cwd: this.sessionCwd, columns: this.columns, theme: this.theme,
-      expandHint: this.processHintShown && hint === '/pager' ? '' : hint })
+    const hint = this.screenReader || this.processHintShown ? '' : toolExpandHint(this.workflow.preferences)
+    const formatted = formatCollapsedProcess({ process, cwd: this.sessionCwd, columns: this.columns, theme: this.theme, expandHint: hint })
     if (formatted.length) this.processHintShown = true
-    this.frontend.breakProcess()
     if (formatted.length) this.commitBlock(formatted.join('\n'))
   }
 
@@ -5347,9 +5452,10 @@ export class TuiApp {
     if (this.toolGroupController.isActiveGroup()) this.flushToolGroup()
     if (this.toolGroupController.isActiveBashGroup()) this.flushBashGroup()
     // 连续探索的中间轮只刷新一条预览。正文、写操作、错误和收尾仍是提交边界。
-    if (intermediate && !this.screenReader && !this.frontend.isFullscreen && !this.toolGroupController.processAtLimit()) return
+    // The history owns logical segments. A fullscreen paint alone is never a segment boundary.
+    if (intermediate && !this.screenReader) return
+    if (!intermediate) this.frontend.breakProcess()
     this.commitProcessSummary()
-    if (!intermediate) this.processHintShown = false
   }
 
   /**
@@ -5362,6 +5468,7 @@ export class TuiApp {
     const prev = this.fleet.getWorkerById(key)
     // 已终态的 id 又起跑 = 新一轮派发（稳定 order id 如 batch:0 跨轮复用）。
     // 去重集按 id 记，不撤销的话第二次派发就永远不打卡了。
+    if (prev?.terminal && activity.status === 'running' && (activity.attemptId || activity.dispatchId)) return
     if (prev?.terminal && activity.status === 'running') {
       this.dispatchCardShown.delete(key)
     }
@@ -5382,7 +5489,7 @@ export class TuiApp {
     // 只在「见过 running」的 worker 上通知，避免纯终态回放（resume/归档）刷屏。
     if (prev && !prev.terminal) {
       const now = this.fleet.getWorkerById(key)
-      if (now?.terminal) this.notifyWorkerTerminal(now)
+      if (now?.terminal) this.publishActivity(workerNotice(now))
     }
     this.markActivity()
     this.writeBatcher.schedule()
@@ -5398,32 +5505,9 @@ export class TuiApp {
     if (process.env.RIVET_NOTIFY_BELL === '1') this.stdout.write('\x07')
   }
 
-  /** worker 终态完成通知：一行摘要入 scrollback + 可选终端 bell（RIVET_NOTIFY_BELL=1）。 */
-  private notifyWorkerTerminal(w: import('../fleet-registry.js').FleetWorkerView): void {
-    const star = authorityStarName(w.authority)
-    const label = star ? `${star} · ${profileLabel(w.profile)}` : profileLabel(w.profile)
-    const stats: string[] = []
-    if (w.toolUseCount > 0) stats.push(`${w.toolUseCount} 工具`)
-    if (w.tokenCount > 0) stats.push(`${formatTokenCount(w.tokenCount)} tok`)
-    const elapsed = formatElapsed(w.elapsedMs)
-    if (elapsed) stats.push(elapsed)
-    const statsStr = stats.length > 0 ? `  ${stats.join(' · ')}` : ''
-    const ok = w.status === 'completed'
-    const glyph = ok ? '✓' : w.status === 'failed' ? '✗' : '⊗'
-    // 目标优先、身份次之、计数收尾——与 live 舰队带的紧凑行同构（形态恒定，
-    // 用户视线能把「跑着的那一行」和「落进 scrollback 的这一行」连起来），
-    // 也对齐 CC 的 `general-purpose  {描述}  7m 44s · 68.6k tokens`。
-    // 压平嵌入换行：activity/objective 是自由文本（review evidence 用 \n 拼接）。
-    const flat = (s: string): string => s.replace(/\s+/g, ' ').trim()
-    const objective = w.contract?.objective ? flat(w.contract.objective).slice(0, 60) : ''
-    const detail = objective || (w.activity ? flat(w.activity).slice(0, 60) : '')
-    // 保留「子代理X」这个语义标签：scrollback 里 ✓ 开头的行不止一种，去掉之后
-    // 「✓ 审查 all good」无从判断是子代理终态还是别的什么完成了。
-    const verb = ok ? '完成' : w.status === 'failed' ? '失败' : w.status === 'blocked' ? '受阻' : '升级'
-    const head = `子代理${verb} ${label}`
-    const line = ` ${glyph} ${head}${detail ? `  ${detail}` : ''}${statsStr}`
-    this.commitStatic(color(line, ok ? this.theme.success : this.theme.warning))
-    this.emitTerminalNotify(head, `${detail}${statsStr}`.trim() || label)
+  private publishActivity(notice: ActivityNotice): void {
+    this.commitStatic(color(notice.line, notice.ok ? this.theme.success : this.theme.warning))
+    this.emitTerminalNotify(notice.title, notice.body)
   }
 
   /**
@@ -5434,31 +5518,20 @@ export class TuiApp {
   handleJobEvent(ev: JobEvent): void {
     try {
       if (!ev || !ev.job || typeof ev.job.id !== 'string') return
-      const isNew = ev.kind === 'started' && !this.jobsSeenStart.has(ev.job.id)
+      const isNew = ev.kind === 'started' && !this.jobsModel.get(ev.job.id)
       const applied = this.jobsModel.apply(ev)
-      if (isNew) {
-        this.jobsSeenStart.add(ev.job.id)
-        const cmd = ev.job.command.replace(/\s+/g, ' ').trim().slice(0, 60)
+      // A tool-originated launch has its own durable result. Don't announce it twice.
+      if (isNew && ![...this.toolGroupController.getPendingEntries()].some(([, tool]) =>
+        tool.name === 'bash' && tool.input.command === displayText(ev.job.command))) {
+        const cmd = historyText(ev.job.command).replace(/\s+/g, ' ').trim().slice(0, 60)
         this.commitStatic(color(` ▸ 后台任务启动: ${cmd} (${ev.job.id})`, this.theme.muted))
       }
-      if (applied.becameTerminal) this.notifyJobTerminal(applied.row)
+      if (applied.becameTerminal) this.publishActivity(jobNotice(applied.row))
       this.markActivity()
       this.writeBatcher.schedule()
     } catch { /* job event handling is best-effort — never crash the TUI */ }
   }
 
-  /** job 终态完成通知：一行摘要入 scrollback + 可选终端 bell（RIVET_NOTIFY_BELL=1）。 */
-  private notifyJobTerminal(row: JobRow): void {
-    const ok = row.status === 'exited' && row.exitCode === 0
-    const glyph = ok ? '✓' : row.status === 'killed' ? '⊗' : '✗'
-    const verb = ok ? '完成' : row.status === 'killed' ? '已停止' : '退出'
-    const cmd = row.command.replace(/\s+/g, ' ').trim().slice(0, 50)
-    const elapsed = formatElapsedShort(row.endedAt ? row.endedAt - row.startedAt : 0)
-    const code = row.status === 'exited' && row.exitCode !== 0 ? ` (exit ${row.exitCode})` : ''
-    const line = ` ${glyph} 后台任务${verb}: ${cmd}${code} (${elapsed})`
-    this.commitStatic(color(line, ok ? this.theme.success : this.theme.warning))
-    this.emitTerminalNotify(`后台任务${verb}`, `${cmd}${code} (${elapsed})`)
-  }
 
   /** overlay 数据 provider：当前 job 行 + 选中索引（按 id 解析，防重排漂移）。 */
   getJobsData(): { rows: JobRow[]; selectedIndex: number } {
@@ -5596,7 +5669,6 @@ export class TuiApp {
         }
       }
       // Accumulate for live tool card display — show last lines in live region
-      const toolAcc = this.toolGroupController.getAccumulated(id) ?? ''
       this.toolGroupController.accumulate(id, result)
       this.markActivity()
       // 经 WriteBatcher 合并：长输出工具（bash/test）逐 chunk 上行，旧实现每 chunk
@@ -5625,6 +5697,9 @@ export class TuiApp {
     // onDelegationActivity 到达，面板转入 scrollback 后无需常驻 live 区）。
     // 归档视图渲染为「完成沉淀卡」入 scrollback——与 live 树同构的静态组级
     // 摘要，让长跑委派在时间线上留下完整痕迹而非只剩一行 N/M passed。
+    if (meta && !isError && !fact) {
+      for (const path of extractWriteFilePaths(meta.name, meta.input)) this.writtenPaths.add(path)
+    }
     if (meta && isDelegationTool(meta.name)) {
       const { settled, evictedIds } = this.fleet.clearGroup(id)
       // 归档区封顶淘汰的 worker：镜像与派发卡去重集同步清，防跨 run 无界滞留。
@@ -5637,17 +5712,24 @@ export class TuiApp {
         this.commitBlock(card.join('\n'))
       }
     }
-    const finalContent = toolAcc ? toolAcc + displayContent : displayContent
-    if (fact && !this.verboseToolOutput && !this.frontend.isFullscreen && !this.screenReader) {
-      // A failed/partial batch must not disappear into an otherwise successful read group.
+    const finalContent = displayText(toolAcc ? toolAcc + displayContent : displayContent)
+    if (fact) {
       this.settleToolGroups()
-      const hint = toolExpandHint(this.workflow.preferences)
-      const [glyph, tint] = isError || fact.status === 'failed' ? ['×', this.theme.error] as const
-        : fact.status === 'partial' ? ['!', this.theme.warning] as const : ['✓', this.theme.success] as const
-      const label = isError && fact.status === 'passed' ? '工具失败 · ' + fact.label : fact.label
-      const summary = formatCollapsedToolDetailLine(color(`${glyph} ${label}`, tint), hint, this.theme, this.columns)
-      this.toolGroupController.setLastTruncatedTool({ toolName: name, content: result, isError, rawPath, toolInput: meta?.input })
-      this.commitBlock(summary)
+      const [glyph, tint] = fact.status === 'failed' ? [useAsciiGlyphs() ? 'x' : '×', this.theme.error]
+        : fact.status === 'passed' ? [useAsciiGlyphs() ? '+' : '✓', this.theme.success]
+        : (fact.status === 'exit' || fact.status === 'empty' || fact.status === 'launched') ? [useAsciiGlyphs() ? '-' : '·', this.theme.secondary] : ['!', this.theme.warning]
+      const hint = this.verboseToolOutput || this.screenReader || this.processHintShown ? '' : toolExpandHint(this.workflow.preferences)
+      if (hint) this.processHintShown = true
+      const rows = [formatCollapsedToolDetailLine(color(`${glyph} ${fact.label}`, tint), hint, this.theme, this.columns)]
+      if (this.verboseToolOutput) rows.push(historyText(finalContent))
+      else {
+        if (fact.status === 'attention' || fact.status === 'failed' || fact.status === 'exit') {
+          const first = executionExcerpt(displayContent, meta?.input)
+          if (first) rows.push(color(this.clampLine('  │ ' + first, this.columns), this.theme.muted))
+        }
+        this.toolGroupController.setLastTruncatedTool({ toolName: name, content: displayText(result), isError, rawPath, toolInput: meta?.input, fact })
+      }
+      this.commitBlock(rows.join('\n'))
       this.writeBatcher.flushNow()
       return
     }
@@ -5768,33 +5850,7 @@ export class TuiApp {
   /** 最近工具详情走只读 pager；活跃组取当前快照，不结算，也不改主 scrollback。 */
   private expandLastTruncatedTool(): void {
     const target = this.toolGroupController.takeLatestToolDetail()
-    if (!target) return
-    if (target.kind === 'process') {
-      const formatted = formatCollapsedProcessDetails({ process: target.group, columns: this.columns, theme: this.theme })
-      this.openTextDetail('执行过程 · 工具详情', formatted.join('\n'))
-      return
-    }
-    if (target.kind === 'read-search') {
-      const formatted = formatCollapsedGroup({ group: target.group, columns: this.columns, expanded: true, theme: this.theme })
-      this.openTextDetail('工具详情 · Read/Search', formatted.join('\n'))
-      return
-    }
-    if (target.kind === 'bash') {
-      const formatted = formatCollapsedBashGroup({ group: target.group, columns: this.columns, expanded: true, theme: this.theme })
-      this.openTextDetail('工具详情 · Bash', formatted.join('\n'))
-      return
-    }
-    const t = target.tool
-    const formatted = formatToolCard({
-      toolName: t.toolName,
-      columns: this.columns,
-      content: t.content,
-      isError: t.isError,
-      rawPath: t.rawPath,
-      toolInput: t.toolInput,
-      expanded: true,
-    }, this.theme)
-    this.openTextDetail(`工具详情 · ${toolCardTitle(t.toolName, t.toolInput, t.rawPath)}`, formatted.join('\n'))
+    if (target) this.openTextDetail(...formatToolDetail(target, this.columns, this.theme))
   }
 
   private handleCheckpoint(hash: string): void {
@@ -5808,7 +5864,8 @@ export class TuiApp {
     })
   }
 
-  private async handleTurnComplete(usage: Partial<Usage>, turnNumber: number, isFinal: boolean, stopReason?: string, issue?: string): Promise<void> {
+  private async handleTurnComplete(usage: Partial<Usage>, turnNumber: number, isFinal: boolean, stopReason?: string, evidence?: Partial<import('../../agent/evidence-types.js').EvidenceSummary>): Promise<void> {
+    const generation = this._runGen
     this.turnCompleteInFlight++
     if (isFinal) { this.rejectPendingApprovals(); this.decisions.setBusy(false) }
     try {
@@ -5822,6 +5879,7 @@ export class TuiApp {
 
     // Flush any pending blocks from the writer, then commit the remaining tail
     await this.blockWriter.flush()
+    if (generation !== this._runGen || this.terminalRestored) return
     this.streamRenderer.finalize()
     this.streamRenderController.assistantHeaderDone = false
 
@@ -5835,7 +5893,7 @@ export class TuiApp {
       // Reset state
       this.mainTaskEnded = Date.now()
       this.agentBusy = false
-    this.decisions.setBusy(false)
+      this.decisions.setBusy(false)
       this.lastSubmittedText = null // 回合成功 settle——错误回填底料作废
       // 收尾段 thinking 不落 scrollback（正文答案即收尾），但留存供回看。
       this.archiveThinking()
@@ -5846,17 +5904,24 @@ export class TuiApp {
       this.state.thinkStartMs = 0
       this.applyGlanceDomainDisplay()
 
-      // 回合耗时文案：✦ Worked for 1m 6s · 12.3k in / 890 out
-      const elapsed = Date.now() - this.state.turnStartMs
+      // Counters are cumulative session snapshots, not this turn's cost.
+      const facts = evidence?.filesModified ? evidence : { ...evidence, filesModified: [...this.writtenPaths] }
+      const reason = stopReason === 'max_tokens' || stopReason === 'aborted' ? stopReason : this.forcedStop ?? stopReason
+      const outcome = this.mainOutcome = turnOutcome(facts, reason, this.unexecuted)
+      this.writtenPaths.clear()
+      this.processHintShown = false
+      this.unexecuted = false
+      this.forcedStop = undefined
+      this.declinedRequests.clear()
       const summary = formatTurnWorkSummary({
-        issue, elapsedMs: elapsed,
-        inputTokens: usage.input_tokens,
-        outputTokens: usage.output_tokens,
+        label: outcome.label,
+        issue: outcome.status === 'completed' ? undefined : outcome.label,
+        elapsedMs: Date.now() - this.state.turnStartMs,
       }, this.theme)
       this.commitBlock(summary)
       this.frontend.record({ kind: 'notice', name: 'turn-complete', text: summary })
       // 终端通知：离开窗口的用户也能被唤起（OSC；BEL 仍走 RIVET_NOTIFY_BELL）。
-      this.emitTerminalNotify('天枢 · ' + (issue ?? '任务完成'), summary)
+      this.emitTerminalNotify('天枢 · ' + outcome.label, summary)
 
       // max_tokens 截断提醒（dsh 式）：输出被 token 上限截断时此前完全静默——
       // 用户以为回答说完了。截断内容保留在历史里，发「继续」自然续上（不自动续写）。
@@ -5937,6 +6002,13 @@ export class TuiApp {
   }
 
   private handleError(error: Error): void {
+    this._runGen++
+    this.mainTaskFailed = true
+    this.mainTaskEnded = Date.now()
+    this.frontend.flushText()
+    const outcome = this.mainOutcome = turnOutcome({ filesModified: [...this.writtenPaths] }, 'error')
+    const message = historyText(error.message)
+    this.frontend.record({ kind: 'error', text: outcome.label + ' · ' + message, isError: true })
     this.finalizePendingHandoff('failed')
     this.rejectPendingApprovals()
     this.agentBusy = false
@@ -5955,7 +6027,7 @@ export class TuiApp {
     this.lastSubmittedText = null
     this.commitAbove(() => {
       this.commit.write({
-        text: color(`✗ Error: ${error.message}`, this.theme.error),
+        text: color(`✗ Error: ${message} · ${outcome.label}`, this.theme.error),
         trailingNewline: true,
       })
       this.commit.write({
@@ -5964,12 +6036,12 @@ export class TuiApp {
       })
       if (refill) {
         this.commit.write({
-          text: color('  ↩ 上一条可能未被完整处理——已回填输入框，编辑后回车重发', this.theme.muted),
+          text: color(this.inputLine.value ? '  ↩ 上一条可能未被完整处理，已保留当前草稿' : '  ↩ 上一条可能未被完整处理，已回填输入框，编辑后回车重发', this.theme.muted),
           trailingNewline: true,
         })
       }
     })
-    this.emitTerminalNotify('天枢 · 任务失败', error.message)
+    this.emitTerminalNotify('天枢 · ' + outcome.label, '请回到终端查看错误详情')
     // 输入框已有草稿时不抢写（用户正在输入的内容优先）
     if (refill && !this.inputLine.value) {
       this.inputLine.setValue(refill)
@@ -5991,6 +6063,11 @@ export class TuiApp {
    * 上一轮的孤儿条目（live 区显示已死的工具卡片、toolAccumulator 累加跨 run 污染）。
    */
   private resetRunLocalState(): void {
+    this.frontend.resetToolRun()
+    this.writtenPaths.clear()
+    this.declinedRequests.clear()
+    this.unexecuted = false
+    this.forcedStop = undefined
     this.toolGroupController.clear()
     this.fleet.clear()
     this.liveTeamModel = null
@@ -6010,7 +6087,7 @@ export class TuiApp {
     if (!tail) return undefined
     const hit = this.toolTailCache.get(id)
     if (hit && hit.ref === tail) return hit.lines
-    const trimmed = tail.replace(/\n+$/, '')
+    const trimmed = displayText(tail).replace(/\n+$/, '')
     if (!trimmed) return undefined
     const lines = trimmed.split('\n')
     this.toolTailCache.set(id, { ref: tail, lines })
@@ -6134,7 +6211,8 @@ export class TuiApp {
   private handleAbort(reason?: string): void {
     this.reviewFollowupPaused = true
     this.frontend.flushText()
-    this.frontend.record({ kind: 'error', text: reason ?? '已中止当前执行' })
+    const outcome = this.mainOutcome = turnOutcome({ filesModified: [...this.writtenPaths] }, 'aborted')
+    this.frontend.record({ kind: 'notice', name: 'turn-complete', text: outcome.label, attention: true })
     this.mainTaskStopped = true
     this.mainTaskEnded = Date.now()
     // 用户主动 abort（非 watchdog 守护）= 参与——取消倒计时自动批准
@@ -6220,7 +6298,7 @@ export class TuiApp {
     this.commitAbove(() => {
       this.commit.write({
         text: suppressForApproval
-          ? color('⏹ 等待你的审批 — 该操作需批准才能继续（批准 / 调整指令 / 键入 continue）', this.theme.muted)
+          ? color('⏹ ' + outcome.label + ' · 审批已结束，输入 continue 重试', this.theme.muted)
           : yieldToUser
             ? color('⏹ Boundary stall — 检测到你正在输入，未自动恢复（回车提交或键入 continue）', this.theme.muted)
             : shouldAutoContinue
@@ -6232,7 +6310,7 @@ export class TuiApp {
                   this.theme.muted)
                 : isConvergence
                   ? color(convergenceLabel, this.theme.muted)
-                  : color('⏹ Interrupted', this.theme.muted),
+                  : color('⏹ Interrupted · ' + outcome.label, this.theme.muted),
         trailingNewline: true,
       })
       this.state.committedCount++
@@ -6248,7 +6326,7 @@ export class TuiApp {
       this.onSubmitCallback?.('continue', undefined, { origin: 'runtime_command' })
     }
     this.onAbortCallback?.()
-    this.emitTerminalNotify('天枢 · 任务已停止', reason ?? '已中止当前执行')
+    if (!shouldAutoContinue) this.emitTerminalNotify('天枢 · ' + outcome.label, reason ?? '已中止当前执行')
   }
 
   // ── Rendering Pipeline ───────────────────────────────────────
@@ -6270,35 +6348,6 @@ export class TuiApp {
 
   /** thinking 回看仓：commit 时留存正文，ctrl+t 空闲重印（grok-build 诚实重印对标）。 */
   private thinkingReview = new ThinkingReviewStore()
-
-  /**
-   * 输入框静态 chrome 缓存：leftBar / rightBar / botBorder 只依赖
-   * (separator, innerWidth, borderColor)，与输入文本、光标、GlanceBar 指标无关。
-   * renderLive 每帧重建这些边框是纯重复工作（含 `chars.h.repeat(innerWidth+2)`
-   * 这类 O(cols) 字符串构造）；按三元 key 缓存后，稳态帧（idle / 光标移动）直接命中。
-   * 着色用 color() 包装，结果确定性，不引入渲染状态耦合。
-   */
-  private inputChromeMemo: {
-    key: string
-    leftBar: string
-    rightBar: string
-    botBorder: string
-  } | null = null
-
-  private getInputChrome(
-    separator: string,
-    innerWidth: number,
-    borderColor: string,
-  ): { leftBar: string; rightBar: string; botBorder: string } {
-    const key = `${separator}|${innerWidth}|${borderColor}`
-    if (this.inputChromeMemo?.key === key) return this.inputChromeMemo
-    const chars = boxCharsFor(separator)
-    const leftBar = '  '
-    const rightBar = '  '
-    const botBorder = color(chars.h.repeat(Math.floor((innerWidth + 4) / displayWidth(chars.h, { ambiguousAsWide: ambiguousWideEnabled() }))), borderColor)
-    this.inputChromeMemo = { key, leftBar, rightBar, botBorder }
-    return { leftBar, rightBar, botBorder }
-  }
 
   private getActiveDomainId(): string | undefined {
     if (!this.state.domainName) return undefined
@@ -6384,12 +6433,14 @@ export class TuiApp {
   }
 
   /** Stable within an active phase; menus/decisions and idle may shrink once. */
+  private extraComposerRows = 0
   private liveRowsHighWater = 0
   private liveRowsHighWaterMode: 'ordinary' | 'expanded' | 'released' = 'released'
 
   /** Session switches discard the previous session's geometry. */
 
   resetLiveHighWater(): void {
+    this.extraComposerRows = 0
     this.liveRowsHighWater = 0
     this.liveRowsHighWaterMode = 'released'
   }
@@ -6419,20 +6470,6 @@ export class TuiApp {
     // 留 1 列余量：吸收 get-east-asian-width 判为 neutral、但个别 CJK 终端仍按 2 列
     // 渲染的几何符（如 ◧）带来的 +1 残余误差。
     return truncateToDisplayWidth(text, Math.max(1, maxWidth - 1), { ambiguousAsWide: ambiguousWideEnabled() })
-  }
-
-  /**
-   * 构造输入框的一行（左右竖边框 + 内容 + padding 到 innerWidth）。
-   *
-   * 截断、padding 和光标按当前终端的 ambiguous 字宽统一度量，
-   * 保证含 `— … · → ↑ ↓` 的输入行边框对齐且不意外折行。
-   * box-drawing（│）恒按 1 列（width.ts isBoxOrBlock），不受影响。
-   */
-  private renderInputRow(content: string, innerWidth: number, leftBar: string, rightBar: string): string {
-    const opts = { ambiguousAsWide: ambiguousWideEnabled() }
-    const truncated = truncateToDisplayWidth(content, innerWidth, opts)
-    const pad = Math.max(0, innerWidth - displayWidth(truncated, opts))
-    return `${leftBar}${truncated}${' '.repeat(pad)}${rightBar}`
   }
 
   /** 渲染一条全宽反色提示条（用于审批/意图框顶部隔离）。 */
@@ -6480,6 +6517,7 @@ export class TuiApp {
     const latestRows = this.stdout.rows
     if (latestCols && latestRows) {
       if (this.columns !== latestCols || this.rows !== latestRows) {
+        this.approvalIntentController.clearChoice()
         this.columns = latestCols
         this.rows = latestRows
         this.live.setMaxRows(liveMaxRowsFor(this.rows))
@@ -6513,7 +6551,13 @@ export class TuiApp {
       return
     }
 
-    const sidePanelWidth = this.state.sidePanelOpen ? resolveSidePanelWidth(this.columns) : 0
+    const gate = this.approvalIntentController
+    if (gate.approvalPending && !gate.approvalEditMode && !gate.deferred) {
+      this.renderFocusedApproval()
+      return
+    }
+
+    const sidePanelWidth = this.state.sidePanelOpen && !gate.approvalPending ? resolveSidePanelWidth(this.columns) : 0
     const showSidePanel = sidePanelWidth > 0
     const contentCols = this.columns - sidePanelWidth
     // 局部 cols：侧栏展开时用压缩后的主区宽度，否则用原始终端宽度。
@@ -6586,10 +6630,9 @@ export class TuiApp {
     let lines: LiveRegionLine[] = []
     lines = []
 
-    // 身份/环境不再占独立行：星域·分支·cwd 内嵌输入框顶边框标签（formatGlanceLeft），
-    // 模型与指标收敛到状态行（5b）——辅助信息只此两处。
+    // 工作区信息在输入区下方显示，首屏保留欢迎页的原有布局。
     if (!this.frontend.isFullscreen && !this.workspaceWelcomeCommitted && !this.streamRenderer.hasCommitted) {
-      const welcomeBudget = this.approvalIntentController.approvalPending || this.pendingPlanApproval || this.pendingAskFlow ? 0 : Math.max(0, (this.rows || 24) - 9)
+      const welcomeBudget = this.approvalIntentController.approvalPending || this.pendingPlanApproval || this.pendingAskFlow ? 0 : Math.max(0, (this.rows || 24) - (this.homeActive ? 5 : 9))
       const welcome = this.frontend.renderWelcome(cols, welcomeBudget)
       for (const text of welcome) lines.push({ text })
       if (welcome.length) lines.push({ text: '' })
@@ -6623,7 +6666,7 @@ export class TuiApp {
     // 动词池会让用户以为模型在思考，实际在等工具（与 approvalWait 如实化同族）。
     const delay = Math.ceil((this.retryUntil - Date.now()) / 1000)
     let activityLabel: string | undefined = this.toolInputLabel ??
-      (delay > 0 ? `等待模型重试 · ${delay}s` : this.waitingForModel ? '等待模型响应…' : undefined)
+      (delay > 0 ? `${this.retryLabel} · 等待 ${delay}s` : this.waitingForModel ? '等待模型响应…' : undefined)
     if (this.state.phase === 'analyzing' && !approvalWaiting && !jobAwaiting) {
       const pending = [...this.toolGroupController.getPendingEntries()]
       const latest = pending[pending.length - 1]
@@ -6633,6 +6676,7 @@ export class TuiApp {
       tick: this.streamRenderController.tick,
       phase: this.state.phase,
       elapsedMs: Date.now() - this.state.turnStartMs,
+      hideElapsed: delay > 0 || (this.glanceDensity === 'compact' && Date.now() - this.state.turnStartMs < 1000),
       stalled: stalled && !approvalWaiting,
       // 终端列数交给 formatter 做标签宽度适配——否则 clampLine 从尾部截，
       // 长 activityLabel 会把耗时挤出可视区（「在等什么」在、「等了多久」没了）。
@@ -6662,7 +6706,7 @@ export class TuiApp {
           ? Date.now() - this.streamRenderController.lastActivityMs
           : 0
         const stale = silentMs > 0 ? getPhaseStaleMessage(this.state.phase, silentMs) : null
-        if (stale) {
+        if (stale && delay <= 0) {
           const staleColor = stale.level === 'action' ? this.theme.error
             : stale.level === 'warn' ? this.theme.warning
             : this.theme.muted
@@ -6694,14 +6738,27 @@ export class TuiApp {
     //    额外拼接 blockWriter.peek()——尚未吐块的最新 token，逐字可见（打字机节奏）。
     const tail = this.streamRenderer.getLiveTailProjection(6, this.blockWriter.peek(), true)
     for (const [index, line] of tail.lines.entries()) {
-      lines.push({ text: line, livePart: tail.notice && index === 0 ? 'disclosure' : 'tail' })
+      const lead = !tail.notice && index === 0 ? this.assistantLead() : ''
+      lines.push({ text: lead + line, livePart: tail.notice && index === 0 ? 'disclosure' : 'tail' })
     }
 
     // 2b. 队列预览已下移到输入框 chrome（贴底，不夹在 thinking/工具卡之间）。
 
     // Keep the real activity projection available to the task panel, without a second persistent task list.
-    this.activityStore.setJobs(this.jobsModel.rows(), Date.now())
-    this.activityStore.setFleet(this.fleetFrame(cols, false).activeWorkers)
+    const liveJobs = this.jobsModel.rows()
+    const fleet = this.fleetFrame(cols, false)
+    if (this.glanceDensity === 'compact' && !showSidePanel && !jobAwaiting) {
+      const attention = fleet.unread ? this.fleet.getCompletedWorkers().find(w => w.unread && w.status !== 'completed') : undefined
+      const failure = liveJobs.find(job => job.unread && job.status === 'exited' && !!job.exitCode)
+      const activity = formatBackgroundActivity({
+        workers: fleet.running, jobs: this.jobsModel.runningCount(),
+        attention: attention ? { status: attention.status, name: attention.shortLabel }
+          : failure ? { status: 'failed', name: failure.id } : undefined,
+      }, { width: cols, keymap: this.workflow.preferences.keymap, bindings: this.workflow.preferences.bindings }, this.theme)
+      if (activity) lines.push({ text: this.clampLine(activity), livePart: 'status' })
+    }
+    this.activityStore.setJobs(liveJobs, Date.now())
+    this.activityStore.setFleet(fleet.activeWorkers)
     this.activityStore.setCouncil(this.liveCouncilModel)
     this.activityStore.setTeam(this.liveTeamModel ? this.teamModelWithLiveStatus(this.liveTeamModel) : null)
     this.activityStore.setTodo([])
@@ -6709,7 +6766,7 @@ export class TuiApp {
     // 2c. Collapsible 探索工具聚合行（避免 read×5 + grep×3 刷屏 live 区）
     if (!this.toolGroupController.isActiveGroup() && !this.toolGroupController.isActiveBashGroup()) {
       const staged = this.toolGroupController.processSnapshot()
-      if (staged) {
+      if (staged && !this.frontend.isFullscreen) {
         const preview = formatCollapsedProcess({ process: staged, cwd: this.sessionCwd, columns: cols, theme: this.theme, expandHint: toolExpandHint(this.workflow.preferences) })
         for (const text of preview) lines.push({ text })
       }
@@ -6749,7 +6806,6 @@ export class TuiApp {
           toolName: meta.name,
           cwd: this.verboseToolOutput ? undefined : this.sessionCwd,
           toolInput: meta.input,
-          outputTail: accTail,
           outputTailLines: this.liveToolTailLines(id, accTail),
           elapsedMs: Date.now() - meta.startMs,
           columns: cols,
@@ -6790,38 +6846,13 @@ export class TuiApp {
           } else actions = candidate
         }
         lines.push({ text: color(actions, this.theme.muted), decisionPart: 'footer' })
-      } else {
-        const prompt = formatApprovalPromptLayout({
-          toolName: p.name,
-          input: p.runtimeContext ? { ...p.input, runtimePreview: p.runtimeContext } : p.input,
-          columns: cols,
-          selectedIndex: this.approvalIntentController.approvalOptionIndex,
-          risk: this.approvalIntentController.riskExplanation,
-          riskPending: this.approvalIntentController.riskExplainPending,
-          riskError: this.approvalIntentController.riskExplainError,
-          rememberOption: this.approvalIntentController.showRememberOption,
-          pathGrant: this.sessionCwd ? outOfWorkspaceFilePaths(this.sessionCwd, p.name, p.input) ?? undefined : undefined,
-          rows: Math.max(1, (this.rows || 24) - (this.rows >= 14 ? 1 : 0) - 4),
-        }, this.theme)
-        const promptLines = prompt.lines
-        if (this.approvalIntentController.approvalCount > 1) {
-          promptLines.push(color(`  还有 ${this.approvalIntentController.approvalCount - 1} 项待审批`, this.theme.warning))
-        }
-        promptLines[0] = spinnerLine ?? promptLines[0]!
-        if (Date.now() - p.startMs >= 60_000) promptLines.push(color('  审批等待不会超时 · 会话已暂停，等你决定', this.theme.muted))
-        lines.push({ text: '' })
-        const selectedStart = prompt.choiceRows[this.approvalIntentController.approvalOptionIndex] ?? -1
-        const selectedEnd = prompt.choiceRows[this.approvalIntentController.approvalOptionIndex + 1] ?? prompt.footerRow ?? promptLines.length
-        for (const [index, promptLine] of promptLines.entries()) {
-          const decisionPart: LiveRegionLine['decisionPart'] = index === prompt.titleRow ? 'title' : index === prompt.firstFactRow ? 'fact'
-            : index >= selectedStart && index < selectedEnd && promptLine.trim() ? 'action'
-            : prompt.footerRow !== null && index >= prompt.footerRow ? 'footer' : undefined
-          lines.push({ text: this.clampLine(promptLine), decisionPart })
-        }
+      } else if (gate.deferred) {
+        const busy = this.inputController.fileCompletion || this.inputController.slashMenu.open || this.inputLine.selectedText
+        const action = busy ? 'F9' : 'Tab / F9'
+        lines.push({ text: this.clampLine(color(`${gate.approvalCount} 项待审 · ${action} 查看 · 草稿保留`, this.theme.warning)), decisionPart: 'footer' })
       }
     }
 
-    // ── Mission Contract 预览卡（inline，与审批提示同位）────────────────
     if (this.contractPreview) {
       const p = this.contractPreview
       const cardLines = formatContractPreview({
@@ -6870,93 +6901,56 @@ export class TuiApp {
     // 任务阶段紧贴输入区，不会隔着输出与历史中的用户提问形成第二个气泡。
     lines.push(...chromeActivity)
 
-    // 5. Input line / Ctrl+C hint（多行输入：每行单独 push）
-    // 渲染防御：输入框有内容时永远显示输入框——提示行只在空输入时取代它，
-    // 兜住一切未取消 pending 的漏网路径（粘贴竞态等），杜绝幽灵输入。
-    // 5. Input line / Ctrl+C 退出确认提示（对齐 Claude Code）：提示行叠加在
-    // 输入框上方，输入框与内容始终渲染——不存在「输入框消失」的困惑。
+    // Keep the composer visible during Ctrl+C exit confirmation.
     if (this.inputController.ctrlCPendingSince > 0) {
       lines.push({ text: color(`再次按 Ctrl+C 退出 · Esc 或输入即取消${this.workflow.stash.occupied ? ' · 暂存草稿尚未发送，退出会丢失' : ''}`, this.theme.muted) })
       lines.push({ text: '' })
     }
-    { // 输入框渲染（原 else 主体；提示行在场时与其并存）
+    {
       const inputVal = this.inputLine.value
       const isSlash = inputVal.startsWith('/') && !inputVal.includes('\n') && !looksLikeFilePath(inputVal, this.getCommandPredicate(), this.getCommandPrefixPredicate())
       const isStreaming = this.state.phase !== 'idle'
 
-      // 边框三态：slash=primary（激活态）、streaming=muted、静息=dim。
-      // chrome 后退但须可见——pulseQuiet 在深底上近乎隐形（实测回归），曾用于
-      // streaming 档，agent 一回复整个输入框就「消失」；streaming 改用 muted
-      // 保持可读层次：primary > muted > dim。星域个性由顶框标签的 glyph/名称色
-      // 与 separator 承载。
-      const borderColor = isSlash ? this.theme.primary
-        : isStreaming ? this.theme.muted
-        : this.theme.dim
-
-      // 1. 获取当前生效星域的 Persona
-      const activeDomainId = this.state.domainName ? Object.keys(STAR_DOMAINS).find(k => (STAR_DOMAINS as any)[k].name === this.state.domainName) : null
-      const starDomain = activeDomainId ? (STAR_DOMAINS as any)[activeDomainId] : null
-      const uiSep = starDomain?.uiPersona?.separator ?? 'thin'
-
-      const innerWidth = boxInnerWidth(cols)
-      // 静态 chrome（线框字符 + 底边框）只依赖 (separator, innerWidth, borderColor)，
-      // 缓存复用，避免每帧 repeat(innerWidth) 重建。
-      const { leftBar, rightBar, botBorder } = this.getInputChrome(uiSep, innerWidth, borderColor)
-
-      // 顶边框内嵌环境标签（星域 glyph/名 · 分支 · cwd · zen/worker 徽章）：环境
-      // 属于输入框固定区域，一行承载；宽度口径与 botBorder 对齐（总宽 innerWidth+4），
-      // plainLeft 用 wide 上界度量防 East-Asian Ambiguous 在 CJK 终端折行。
-      const leftStr = formatGlanceLeft({
+      const lang = homeLanguage(this.workflow.preferences.homeLanguage)
+      const frame = inputFrame(cols, this.screenReader, this.theme, lang)
+      const home = this.homeActive && !!this.frontend.welcomeRenderer && !inputVal && !isStreaming && !this.agentBusy && this.rows >= 8
+      const location = {
+        home, lang,
         width: cols,
-        domainGlyph: this.state.domainGlyph,
+        domainGlyph: useAsciiBorders() || this.screenReader ? '' : this.state.domainGlyph,
         domainName: this.state.domainName,
-        branch: this.metricsGlanceController.gitBranch,
-        cwd: this.sessionCwd,
+        branch: home ? undefined : this.metricsGlanceController.gitBranch,
+        cwd: home ? undefined : this.sessionCwd,
         zenBadge: this.zenBadgeProvider?.() ?? (Date.now() < this.zenUnlockNoticeUntil ? '禅已解除' : undefined),
         workerBadge: this.viewingWorkerId ? `→ ${shortOrderLabel(this.viewingWorkerId)}` : undefined,
-      }, this.theme)
-      const plainLeft = displayWidth(leftStr, { ambiguousAsWide: true })
-      const chars = boxCharsFor(uiSep)
-      const hUnit = Math.max(1, displayWidth(chars.h, { ambiguousAsWide: ambiguousWideEnabled() }))
-      const labelFill = Math.floor((innerWidth + 4 - plainLeft - 3) / hUnit)
-      const topBorder = labelFill < 2
-        ? botBorder
-        : color(`${chars.h} `, borderColor) + leftStr + color(` ${chars.h.repeat(labelFill)}`, borderColor)
-
-      const MAX_INPUT_DISPLAY_LINES = 12
-      // 暗绿 + bold：用户验收过的提示符质感，与 primary 色光标块 █ 形成前后层次——
-      // graphite 单色纪律下保留的唯一例外（同色 ❯ 与光标块粘连、无辨识度）。
-      const arrowColor = '#3ba55c'
-      // caret 坐标（行 = inputLines 下标，col = 行内 0-based cell，含 ❯ 前缀）：
-      // 渲染到 LiveRegionLine.caretCol，引擎帧末把硬件光标搬过去锚定 IME 候选窗。
-      const inputDisplay = this.inputLine.displayLinesWithCaret({ maxLines: MAX_INPUT_DISPLAY_LINES, maxWidth: innerWidth })
-      const inputLines = this.inputLine.value
-        ? inputDisplay.lines
-        : [`${color('❯', arrowColor, { bold: true })} ${color(this.inputLine.placeholder, this.theme.dim)}`]
-
-      /** 着色输入行：光标行前缀 ❯ 涂暗绿 bold，其余保持原样。
-       *  光标行已在 displayLines 内做了水平视窗截断，不再二次 truncateToWidth。 */
-      const colorizeInputLine = (raw: string): string => {
-        if (raw.startsWith('❯ ')) return color('❯', arrowColor, { bold: true }) + ' ' + raw.slice(2)
-        return raw
       }
+      const workspace = formatGlanceLeft(location, this.theme)
+      const shortWorkspace = formatGlanceLeft({ ...location, narrow: true, domainGlyph: '' }, this.theme)
+      const vimMode = !this.inputLine.vimEnabled ? ''
+        : this.inputLine.vimMode === 'normal' ? '-- NORMAL --'
+        : this.inputLine.visualLineWise ? '-- VISUAL LINE --'
+        : this.inputLine.vimMode === 'visual' ? '-- VISUAL --' : ''
 
-      const vimModeLabel = !this.inputLine.vimEnabled ? null
-        : this.inputLine.vimMode === 'normal' ? '-- NORMAL -- '
-        : this.inputLine.visualLineWise ? '-- VISUAL LINE -- '
-        : this.inputLine.vimMode === 'visual' ? '-- VISUAL -- '
-        : null
-      const vimNormalMode = vimModeLabel !== null
-      // ghost text（P3-2）：「/命令名+空格」精确形态且光标在行尾时，在 █ 后拼
-      // 暗色参数提示。caretCol 只量 █ 左侧 → IME 锚定零干扰；超宽由
-      // renderInputRow 的 ANSI-aware truncate 截断，不折行；纯渲染层不进 buffer。
+      const compact = this.glanceDensity === 'compact'
+      const maxInputLines = Math.max(1, Math.min(12, Math.floor(this.rows / 3)))
+      // The two-cell inset belongs to the prompt. IME and mouse coordinates use this same grid.
+      const inputDisplay = this.inputLine.displayLinesWithCaret({
+        maxLines: maxInputLines, maxWidth: frame.width, overflowHint: frame.overflowHint,
+      })
+      // Only actual draft rows carry the editor prefix. Scroll hints stay separate.
+      const promptLine = inputDisplay.lines.findIndex(line => /^(?:❯ |  )/.test(line))
+      const inputLines = inputVal
+        ? inputDisplay.lines.map(line => line.replace(/^❯ |^ {2}/, ''))
+        // Only the welcome screen needs a hint. Reserve the cursor cell before the first glyph.
+        : [home ? ' ' + color(promptPlaceholder(lang, frame.width - 3), this.theme.dim) : '']
+
+      // Completion hints also start after the caret and never enter the buffer.
       const ghostText = isSlash && this.inputLine.cursor === inputVal.length
         ? slashArgsHint(this.inputController.slashCommands, inputVal)
         : null
-      /** 在 caret 行的 █ 后注入 ghost（lastIndexOf：用户文本含 █ 时 marker 仍在末尾）。 */
       const withGhost = (raw: string, lineIdx: number): string => {
         if (!ghostText || lineIdx !== inputDisplay.caret.line) return raw
-        return raw + color(ghostText, this.theme.dim)
+        return raw + ' ' + color(ghostText, this.theme.dim)
       }
       /** 折叠粘贴标记 → 反色 pill（纯渲染着色，buffer 与提交不受影响）。 */
       const withPastePills = (raw: string): string =>
@@ -6969,7 +6963,7 @@ export class TuiApp {
       {
         let inFence = false
         for (let i = 0; i < inputLines.length; i++) {
-          const plain = inputLines[i]!.replace(/^❯ |^ {2}/, '')
+          const plain = inputLines[i]!
           if (plain.trimStart().startsWith('```')) {
             fenceTinted.add(i)
             inFence = !inFence
@@ -6980,18 +6974,12 @@ export class TuiApp {
       }
       const withFenceTint = (raw: string, lineIdx: number): string =>
         fenceTinted.has(lineIdx) ? color(raw, this.theme.dim) : raw
-      // 0-based cell（相对行首）= 左边框宽 + 行内 caret 列；
-      // vim 模式标签（-- NORMAL/VISUAL/VISUAL LINE --）只加在首行——caret 在首行时才计入其宽度。
-      const leftBarW = displayWidth(leftBar, { ambiguousAsWide: ambiguousWideEnabled() })
-      const vimPrefixW = vimNormalMode ? displayWidth(vimModeLabel!, { ambiguousAsWide: ambiguousWideEnabled() }) : 0
-      const caretColFor = (lineIdx: number): number =>
-        leftBarW + (lineIdx === 0 ? vimPrefixW : 0) + inputDisplay.caret.col
-      /** 输入行 → LiveRegionLine；光标行携带 caretCol（IME 硬件光标归位标记）。 */
       const pushInputRow = (raw: string, lineIdx: number): void => {
+        const content = withPastePills(withGhost(withFenceTint(raw, lineIdx), lineIdx))
         lines.push({
-          text: this.renderInputRow(colorizeInputLine(withPastePills(withGhost(withFenceTint(raw, lineIdx), lineIdx))), innerWidth, leftBar, rightBar),
-          region: 'composer', inputLine: lineIdx, inputStartCol: leftBarW + displayWidth('❯ ', { ambiguousAsWide: ambiguousWideEnabled() }),
-          ...(inputDisplay.caret.line === lineIdx ? { caretCol: caretColFor(lineIdx) } : {}),
+          text: frame.row(content, lineIdx === promptLine),
+          region: 'composer', inputLine: lineIdx, inputStartCol: 2,
+          ...(inputDisplay.caret.line === lineIdx ? { caretCol: inputDisplay.caret.col } : {}),
         })
       }
 
@@ -7007,43 +6995,43 @@ export class TuiApp {
         lines.push({ text: this.clampLine(color(imageLabel, this.theme.muted)) })
       }
 
-      // 5b. 状态行：compact 显示模型/effort/上下文/异常信号，full 显示完整指标与运行徽章；
-      //     右权限模式（右对齐）——辅助信息只此一行，与顶边框标签同属固定 chrome。
-      //     slash 激活时权限让位（slash 菜单自带键位语境）；整行放不下时权限独占下一行。
-      const rightStr = formatGlanceRight({ width: cols,
-        modelName: this.state.modelName, reasoningEffort: this.metricsGlanceController.reasoningEffortProvider?.(),
-        cacheHitRate: glanceCacheHitRate, cacheStatus: metrics?.cacheStatus,
-        pricingPhase: metrics?.pricingPhase, estimatedTokens: glanceEstimatedTokens,
-        officialUsage: shortScreen ? null : this.officialUsageSnapshot(),
-        conversationTokens: metrics?.conversationTokens, maxTokens: glanceMaxTokens,
-        cost: metrics?.cost, costSource: metrics?.costSource,
-        elapsedMs: isStreaming ? Date.now() - this.state.turnStartMs : undefined,
-        approvalMode: this._approvalMode, planMode: planModeActive,
-        goal: goalSnapshot, planAutoApproveSec: this.planAutoApproveRemainSec,
-        todoSummary, todoFlash: !isReducedMotion() && this.state.todoFlashUntil > Date.now(),
-        density: this.glanceDensity,
-        teamWave: this.liveTeamModel
-          ? { current: Math.min(this.liveTeamModel.currentWave + 1, this.liveTeamModel.totalWaves), total: this.liveTeamModel.totalWaves }
-          : undefined,
-        fleetRunning: this.fleetFrame(cols, false).running, fleetUnread: this.fleetFrame(cols, false).unread,
-        jobsRunning: this.jobsModel.runningCount(), cvmInterceptions: metrics?.cvmInterceptions,
-      }, this.theme)
-      const permLine = formatPermissionModeLine({ approvalMode: this._approvalMode, planMode: planModeActive, askMode: askModeActive }, this.theme)
-      const permTrim = permLine.trimStart()
-      const statusMetricsW = displayWidth(rightStr, { ambiguousAsWide: true })
-      const permW = displayWidth(permTrim, { ambiguousAsWide: true })
-      if (shortScreen) {
-        if (planModeActive || askModeActive) lines.push({ text: this.clampLine(permTrim), region: 'mode' })
-      } else if (!isSlash) {
-        const pad = cols - 1 - 2 - statusMetricsW - permW
-        if (statusMetricsW > 0 && pad >= 2) {
-          lines.push({ text: `  ${rightStr}${' '.repeat(pad)}${permTrim}`, region: 'mode' })
-        } else {
-          if (statusMetricsW > 0) lines.push({ text: this.clampLine(`  ${rightStr}`), region: 'mode' })
-          lines.push({ text: this.clampLine(permLine), region: 'mode' })
+      // 详细模式的指标与权限单独显示在输入区上方，默认模式统一收在底栏。
+      if (!compact) {
+        const rightStr = formatGlanceRight({ width: cols,
+          modelName: this.state.modelName, reasoningEffort: this.metricsGlanceController.reasoningEffortProvider?.(),
+          cacheHitRate: glanceCacheHitRate, cacheStatus: metrics?.cacheStatus,
+          pricingPhase: metrics?.pricingPhase, estimatedTokens: glanceEstimatedTokens,
+          officialUsage: shortScreen ? null : this.officialUsageSnapshot(),
+          conversationTokens: metrics?.conversationTokens, maxTokens: glanceMaxTokens,
+          cost: metrics?.cost, costSource: metrics?.costSource,
+          elapsedMs: isStreaming ? Date.now() - this.state.turnStartMs : undefined,
+          approvalMode: this._approvalMode, planMode: planModeActive,
+          goal: goalSnapshot, planAutoApproveSec: this.planAutoApproveRemainSec,
+          todoSummary, todoFlash: !isReducedMotion() && this.state.todoFlashUntil > Date.now(),
+          density: this.glanceDensity,
+          teamWave: this.liveTeamModel
+            ? { current: Math.min(this.liveTeamModel.currentWave + 1, this.liveTeamModel.totalWaves), total: this.liveTeamModel.totalWaves }
+            : undefined,
+          fleetRunning: this.fleetFrame(cols, false).running, fleetUnread: this.fleetFrame(cols, false).unread,
+          jobsRunning: this.jobsModel.runningCount(), cvmInterceptions: metrics?.cvmInterceptions,
+        }, this.theme)
+        const permLine = formatPermissionModeLine({ approvalMode: this._approvalMode, planMode: planModeActive, askMode: askModeActive }, this.theme)
+        const permTrim = permLine.trimStart()
+        const statusMetricsW = displayWidth(rightStr, { ambiguousAsWide: true })
+        const permW = displayWidth(permTrim, { ambiguousAsWide: true })
+        if (shortScreen) {
+          if (planModeActive || askModeActive) lines.push({ text: this.clampLine(permTrim), region: 'mode' })
+        } else if (!isSlash) {
+          const pad = cols - 1 - 2 - statusMetricsW - permW
+          if (statusMetricsW > 0 && pad >= 2) {
+            lines.push({ text: `  ${rightStr}${' '.repeat(pad)}${permTrim}`, region: 'mode' })
+          } else {
+            if (statusMetricsW > 0) lines.push({ text: this.clampLine(`  ${rightStr}`), region: 'mode' })
+            lines.push({ text: this.clampLine(permLine), region: 'mode' })
+          }
+        } else if (statusMetricsW > 0) {
+          lines.push({ text: this.clampLine(`  ${rightStr}`), region: 'mode' })
         }
-      } else if (statusMetricsW > 0) {
-        lines.push({ text: this.clampLine(`  ${rightStr}`), region: 'mode' })
       }
 
       // 5a3. @file 节点诊断（节点化 v1）：解析出的 @file:/@folder: 在 cwd 下
@@ -7086,15 +7074,15 @@ export class TuiApp {
         const menu = this.inputController.slashMenu
         if (menu.open) {
           const footerNote = menu.query === '' && this.inputController.slashCommands.length > menu.matches.length
-            ? `核心 ${menu.matches.length}/${this.inputController.slashCommands.length} · 输入即过滤全部 · ctrl+p 面板`
+            ? `核心 ${menu.matches.length}/${this.inputController.slashCommands.length} · 输入过滤全部`
             : undefined
           const budget = slashBudget()
-          for (const menuLine of formatSlashMenu({ items: menu.matches, selected: menu.selected, footerNote, maxVisible: budget.visibleItems, hideFooter: budget.hideFooter }, this.theme)) {
+          for (const menuLine of formatSlashMenu({ columns: cols, items: menu.matches, selected: menu.selected, footerNote, maxVisible: budget.visibleItems, hideFooter: budget.hideFooter }, this.theme)) {
             lines.push({ text: this.clampLine(menuLine) })
           }
         } else {
           const budget = slashBudget()
-          for (const hintLine of formatSlashHint({ input: inputVal, commands: this.inputController.slashCommands, selectedIdx: 0, maxVisible: budget.visibleItems, hideFooter: budget.hideFooter }, this.theme)) {
+          for (const hintLine of formatSlashHint({ columns: cols, input: inputVal, commands: this.inputController.slashCommands, selectedIdx: 0, maxVisible: budget.visibleItems, hideFooter: budget.hideFooter }, this.theme)) {
             lines.push({ text: this.clampLine(hintLine) })
           }
         }
@@ -7112,45 +7100,38 @@ export class TuiApp {
         lines.push({ text: this.clampLine(color('tab to cycle', this.theme.dim)) })
       }
 
-      // ⏳ 已排队：贴在输入框顶边正上方（chrome），不放进动态段——否则会夹在
-      // thinking / 工具卡之间随输出上漂。多条时 footer 显示 +N。
-      if (this.steerBuffer.hasPending()) {
-        const next = this.steerBuffer.getPendingEntries()[0]!
-        const pendingCount = this.steerBuffer.getPending().length
-        const preview = next.text.length > 60 ? `${next.text.slice(0, 60)}…` : next.text
-        const more = pendingCount > 1 ? `（+${pendingCount - 1} 条）` : ''
-        const deliverable = this.agentBusy && !this.isAgentRunSettling()
-        lines.push({
-          text: this.clampLine(deliverable
-            ? this.renderBanner(`⏳ 已排队: "${preview}"${more} · ↑ 取回编辑`, this.theme.secondary)
-            : this.renderBanner(`⏸ 未发出: "${preview}"${more} · 将在本轮结束后自动发出 · ↑ 取回编辑`, this.theme.warning)),
-        })
+      // ↑ retrieves the newest entry. Never preview a different queued instruction.
+      const pending = this.steerBuffer.peekLastEntry()
+      if (pending) {
+        const peek = formatQueuePeek(pending.entry, pending.count,
+          !this.agentBusy || this.isAgentRunSettling(), !inputVal && !imageCount, cols, this.theme)
+        lines.push({ text: this.clampLine(peek) })
       }
 
-      // 输入框：chrome 段最后一行（滚动到底时贴屏幕底部，Claude Code 风格）。
-      // 环境（工作区/分支）已内嵌顶边框标签，不再单独占行。
-      lines.push({ text: topBorder, region: 'composer' })
-      if (vimNormalMode) {
-        lines.push({
-          text: this.renderInputRow(`${vimModeLabel}${colorizeInputLine(withPastePills(withGhost(withFenceTint(inputLines[0] ?? '', 0), 0)))}`, innerWidth, leftBar, rightBar),
-          region: 'composer', inputLine: 0, inputStartCol: leftBarW + vimPrefixW + displayWidth('❯ ', { ambiguousAsWide: ambiguousWideEnabled() }),
-          ...(inputDisplay.caret.line === 0 ? { caretCol: caretColFor(0) } : {}),
-        })
-        for (let i = 1; i < inputLines.length; i++) {
-          pushInputRow(inputLines[i]!, i)
-        }
-      } else {
-        for (let i = 0; i < inputLines.length; i++) {
-          pushInputRow(inputLines[i]!, i)
-        }
-      }
-      lines.push({ text: botBorder, region: 'composer' })
-
-      // prompt footer：输入框下方键位提示行（对齐公开仓）——换行模式/打断/
-      // 审批态提示。审批态的 JSON 编辑分支在 renderLive 更早处 return，不重叠。
-      if (!shortScreen) {
+      if (frame.rule) lines.push({ text: frame.rule, region: 'composer' })
+      inputLines.forEach(pushInputRow)
+      if (frame.rule) lines.push({ text: frame.rule, region: 'composer' })
+      if (compact && !gate.approvalEditMode) {
+        const footer = formatRuntimeFooter({
+          width: cols, home, lang, workspace, shortWorkspace, vimMode, drafting: !!inputVal || !!imageCount,
+          model: this.state.modelName,
+          approval: this._approvalMode,
+          plan: planModeActive, ask: askModeActive, autoApproveSeconds: this.planAutoApproveRemainSec,
+          pressure: glanceMaxTokens && glanceEstimatedTokens ? glanceEstimatedTokens / glanceMaxTokens : undefined,
+          todo: todoSummary,
+          effort: this.metricsGlanceController.reasoningEffortProvider?.(),
+          newlineMode: this.inputLine.newlineMode,
+          agentBusy: this.agentBusy || isStreaming,
+          busySettling: this.isAgentRunSettling(),
+          approvalPending: !!gate.approvalPending || !!this.pendingPlanApproval,
+          shiftEnterAvailable: this.kittyKeyboard,
+          keymap: this.workflow.preferences.keymap, bindings: this.workflow.preferences.bindings,
+          stashedDraft: this.workflow.stash.occupied,
+        }, this.theme)
+        lines.push({ text: footer, region: 'mode' })
+      } else if (!compact && !shortScreen) {
         const footerLines = formatPromptFooter({
-          width: cols,
+          width: cols, lang, workspace, vimMode,
           newlineMode: this.inputLine.newlineMode,
           agentBusy: this.agentBusy && !this.isAgentRunSettling(),
           approvalPending: this.approvalIntentController.approvalPending != null || this.pendingPlanApproval != null,
@@ -7186,6 +7167,12 @@ export class TuiApp {
       for (let i = 0; i < chromeStart; i++) {
         dynamicRows += this.displayRowsFor(lines[i]!.text, cols)
       }
+      // Keep the output high-water mark independent of reversible composer growth.
+      const extra = Math.max(0, lines.slice(chromeStart).filter(row => row.inputLine !== undefined).length - 1)
+      if (this.glanceDensity === 'compact' && extra < this.extraComposerRows) {
+        this.liveRowsHighWater = Math.max(0, this.liveRowsHighWater - this.extraComposerRows + extra)
+      }
+      this.extraComposerRows = extra
       const budget = this.getDynamicBudget(chromeRows, dynamicRows)
       if (budget > 0) {
         const padded = padDynamicRegion(lines, chromeStart, budget, (text) => this.displayRowsFor(text, cols))
@@ -7249,8 +7236,20 @@ export class TuiApp {
     if (this.decisions.editing && !this.approvalIntentController.approvalPending && !this.overlay.isActive()) {
       for (let i = chromeStart; i < lines.length; i++) delete lines[i]!.caretCol
     }
+    this.paintLive(lines, chromeStart)
+  }
+
+  private renderFocusedApproval(): void {
+    const view = focusedApproval(this.approvalIntentController, {
+      cols: this.columns, rows: this.frontend.isFullscreen ? this.rows : liveMaxRowsFor(this.rows),
+      theme: this.theme, workspace: this.sessionCwd, screenReader: this.screenReader,
+    })
+    this.approvalIntentController.confirmationBlocked = view.confirmationBlocked
+    this.paintLive(view.lines, view.lines.length)
+  }
+
+  private paintLive(lines: LiveRegionLine[], chromeStart: number): void {
     if (this.frontend.isFullscreen) {
-      // 身份行已并入输入框顶边框标签（全屏/原生回滚一致），不再顶部单独渲染。
       try { this.frontend.render(lines, chromeStart, []) }
       catch (error) { this.restoreClassicRenderer(); this.commitStatic(`全屏绘制失败，已恢复经典模式：${(error as Error).message}`) }
     } else this.live.render(lines, { reservedTail: lines.length - chromeStart })
@@ -7286,29 +7285,34 @@ export class TuiApp {
   private handleApprovalRequired(id: string, name: string, input: Record<string, unknown>, context?: Parameters<import('../../agent/loop-types.js').AgentCallbacks['onApprovalRequired']>[3]): Promise<ApprovalResult | boolean> {
     return new Promise((resolve) => {
       const first = this.approvalIntentController.approvalCount === 0
-      this.approvalIntentController.enqueue({ id, name, input, runtimeContext: context, resolve, startMs: Date.now() })
       if (first) {
         // Approval must be answerable even when an ordinary panel owns the screen.
         this.detailReturn = undefined
         this.planPreview = null
         this.deactivateOverlay()
         this.setOutputFrozen(false)
-        this.activateApproval()
       }
+      this.approvalIntentController.enqueue({ id, name, input, runtimeContext: context, resolve, startMs: Date.now() })
+      if (first) this.activateApproval(true)
       this.renderLive()
     })
   }
 
-  private activateApproval(): void {
-    if (!this.approvalIntentController.activateCurrent(this.sessionCwd)) return
-    this.input.setMode('approval')
+  private activateApproval(allowDefer = false): void {
+    const ctrl = this.approvalIntentController
+    if (!ctrl.activateCurrent(this.sessionCwd)) return
+    this.inputHandoffGeneration++
+    ctrl.deferred = allowDefer && !!(this.inputLine.value || this.inputLine.images.length
+      || this.inputController.fileCompletion || this.inputController.slashMenu.open || this.editorActive)
+    this.input.setMode(ctrl.deferred ? 'input' : 'approval')
     this.setPhase('waiting')
   }
 
-  private rejectPendingApprovals(): void {
+  private rejectPendingApprovals(reason: 'cancelled' | 'expired' = 'cancelled'): void {
     if (!this.approvalIntentController.approvalCount) return
+    if (this.detailPager && this.overlay.activeId() === 'pager') this.deactivateOverlay()
     this.restoreApprovalDraft()
-    this.approvalIntentController.rejectAll()
+    this.approvalIntentController.rejectAll(request => this.archiveApproval(request, reason))
     this._lastApprovalDeniedAt = Date.now()
     this.input.setMode('input')
     this.input.setEscapeImmediate(this.decisions.focused)
@@ -7373,45 +7377,6 @@ export class TuiApp {
     )
   }
 
-  /**
-   * Ctrl+E：为当前待批项拉取风险解释。
-   *
-   * 只在按键时发请求——绝大多数审批用户一眼能判，为每次弹窗预生成既费钱又拖慢
-   * 弹窗出现。请求在途时不重复触发；已有结果则不再重复问。
-   */
-  private requestRiskExplanation(): void {
-    const ctrl = this.approvalIntentController
-    const pending = ctrl.approvalPending
-    if (!pending || !this.riskExplainer) return
-    if (ctrl.riskExplainPending || ctrl.riskExplanation) return
-
-    ctrl.riskExplainPending = true
-    ctrl.riskExplainError = ''
-    // 选项随即收缩一行（「解释风险」行消失）——光标若正停在该行，不收敛就越界：
-    // 光标行整体消失、Enter 成死键、↓/↑ 还会跳过「批准」。记住选项（若显示）保留，
-    // 其上界随之从 2（无记住）变为 3（有记住）。
-    ctrl.approvalOptionIndex = Math.min(ctrl.approvalOptionIndex, ctrl.showRememberOption ? 3 : 2)
-    this.renderLive()
-
-    const requestedFor = pending.id
-    const requestedInput = pending.input
-    void this.riskExplainer(pending.name, requestedInput).then(
-      result => {
-        // 用户可能已经批完并进入下一条——迟到的结果不得盖到新的待批项上。
-        if (ctrl.approvalPending?.id !== requestedFor || ctrl.approvalPending.input !== requestedInput) return
-        ctrl.riskExplainPending = false
-        if (result) ctrl.riskExplanation = result
-        else ctrl.riskExplainError = '模型未返回可用结果'
-        this.renderLive()
-      },
-      err => {
-        if (ctrl.approvalPending?.id !== requestedFor || ctrl.approvalPending.input !== requestedInput) return
-        ctrl.riskExplainPending = false
-        ctrl.riskExplainError = (err as Error).message
-        this.renderLive()
-      },
-    )
-  }
 
   /**
    * Non-blocking 方向提示: surfaces the intent gate's reasoning as a passive
@@ -7463,6 +7428,7 @@ export class TuiApp {
     // 过滤器放在最前——被关掉的级别不该占用窗口计数（否则开了档位会看到 ×N 里
     // 混着此前被关掉的次数）。
     if (!cvmNoticeLevelEnabled(this.cvmNoticeGate, notice.level)) return
+    if (notice.mode === 'shadow' && this.glanceDensity === 'compact' && this.cvmNoticeGate === CVM_NOTICE_GATE_DEFAULT) return
     const line = this.cvmNotices.push(notice, Date.now())
     if (line) this.commitCvmLine(line)
   }
@@ -7818,7 +7784,9 @@ export class TuiApp {
 
     // Settings — /config 设置面板；数据来自 app 持有的 SettingsFlow。
     this.overlay.register('settings', {
-      render: (_w, _h) => renderSettings(this.getSettingsOverlayData(), this.columns, this.rows, this.theme),
+      render: (_w, _h) => renderSettings(this.getSettingsOverlayData(), this.columns, this.rows, this.theme, this.screenReader ? undefined : {
+        cwd: this.sessionCwd ?? '.', modelName: this.state.modelName, approvalMode: this._approvalMode,
+      }),
     })
   }
 }

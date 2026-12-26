@@ -29,6 +29,7 @@ export interface ApprovalPreviewOptions {
   labels?: Readonly<Record<string, string>>
   /** 外层已有全文提示时，生成的范围行只说明显示范围。 */
   showFullHint?: boolean
+  onHidden?: () => void
 }
 
 const DANGEROUS_PATTERNS = [
@@ -83,6 +84,7 @@ function wrapFact(value: string, columns: number): string[] {
 }
 
 function factPreview(rows: string[], columns: number, theme: RivetTheme, options?: ApprovalPreviewOptions, limit = PREVIEW_ROWS): string[] {
+  if (rows.length > limit) options?.onHidden?.()
   const shown = rows.slice(0, limit)
   const fullHint = options?.showFullHint === false ? '' : ' · v 全文'
   const range = rows.length > limit
@@ -176,6 +178,7 @@ const fileEditRenderer: ApprovalRenderer = {
       if (typeof input.start_line !== 'number') lines.push(...wrapFact('行号相对于替换片段', columns).map(line => color(line, theme.dim)))
       if (diff.length <= PREVIEW_ROWS) lines.push(...factPreview(diff, columns, theme, options))
       else {
+        options?.onHidden?.()
         const firstChange = diff.findIndex(row => /^\s*\d+ [-+]/.test(stripVTControlCharacters(row)))
         const start = Math.max(0, firstChange - 1)
         const firstAdded = diff.findIndex(row => /^\s*\d+ \+/.test(stripVTControlCharacters(row)))
@@ -203,6 +206,7 @@ const delegateRenderer: ApprovalRenderer = {
         lines.push(...labeledPreview(`  ${i + 1}`, obj, columns, theme, options))
       }
       if (tasks.length > 3) {
+        options?.onHidden?.()
         lines.push(...wrapFact(`… +${tasks.length - 3} more tasks${options?.showFullHint === false ? '' : ' · v 全文'}`, columns).map(line => color(line, theme.muted)))
       }
       return lines
@@ -319,6 +323,9 @@ export interface FormatApprovalPromptInput {
   rows?: number
   /** 外层已绘制审批 footer 时关闭此处提示。 */
   showFooter?: boolean
+  reviewed?: boolean
+  masked?: boolean
+  workspace?: string
 }
 
 export interface ApprovalPromptLayout {
@@ -327,6 +334,7 @@ export interface ApprovalPromptLayout {
   firstFactRow: number
   choiceRows: number[]
   footerRow: number | null
+  requiresReview: boolean
 }
 
 const RISK_LABEL: Record<RiskLevel, string> = { low: '低风险', medium: '中风险', high: '高风险' }
@@ -346,6 +354,14 @@ export function formatApprovalPrompt(input: FormatApprovalPromptInput, theme: Ri
 }
 
 /** 行定位由同一次排版产生，供固定输入/短屏视口保留真实选择。 */
+/** Every expanded scope lists the directories the runtime will actually grant. */
+export function approvalGrantFacts(grant: FormatApprovalPromptInput['pathGrant'], remember: boolean): string[] {
+  if (!grant) return []
+  const capability = grant.mode === 'write' ? '读写' : '只读'
+  const scope = remember ? '当前会话目录树 · 记住后为本工作区持久目录树' : '当前会话目录树'
+  return [scope + ' · ' + capability, ...new Set(grant.paths.map(path => dirname(resolve(path))))]
+}
+
 export function formatApprovalPromptLayout(input: FormatApprovalPromptInput, theme: RivetTheme): ApprovalPromptLayout {
   const width = Math.max(2, input.columns - 1)
   const fit = (line: string): string[] => displayWidth(line, WIDE) <= width ? [line]
@@ -353,12 +369,16 @@ export function formatApprovalPromptLayout(input: FormatApprovalPromptInput, the
   const title = fit(color(`等待审批 · ${input.toolName}`, theme.warning, { bold: true }))
   // 认领冲突（另一个会话持有目标文件）：横幅进事实区首行，批准项改写为接管语义——
   // 普通「批准/拒绝」措辞会把「是否接管」读成「是否允许写入」，授权对象错位。
+  let hidden = !!input.masked
   const conflict = readClaimConflict(input.input)
   const preview = [
+    ...(input.masked ? [color('敏感参数已隐藏 · 仅显示脱敏副本', theme.warning)] : []),
+    ...(input.workspace && !input.input.cwd ? labeledFacts('CWD', input.workspace, width - 2, theme, { labels: { CWD: '工作目录  ' } }) : []),
     ...(conflict ? claimConflictLines(conflict, width - 2, theme) : []),
     ...renderApprovalPreview(input.toolName, input.input, width - 2, theme, {
       labels: { CWD: '工作目录  ', Command: '命令  ', Path: '文件  ', Mode: '写入方式  ', Objective: '目标  ', Parameters: '参数  ' },
       showFullHint: false,
+      onHidden: () => { hidden = true },
     }),
   ]
     .map(line => `  ${line}`)
@@ -373,8 +393,12 @@ export function formatApprovalPromptLayout(input: FormatApprovalPromptInput, the
     for (const line of input.risk.lines) risks.push(...fit(`  ${color(line, theme.muted)}`))
   }
   const directories = [...new Set(input.pathGrant?.paths.map(path => dirname(resolve(path))) ?? [])]
+  const compactGrant = directories.length > 0 && input.rows !== undefined &&
+    directories.reduce((count, directory) => count + fit('     本工作区持久目录树：' + directory).length, 0) *
+      (input.rememberOption ? 2 : 1) > Math.max(2, input.rows - 13)
+  if (compactGrant) hidden = true
   const capability = input.pathGrant?.mode === 'write' ? '读写' : '只读'
-  const options = [conflict ? '接管并批准 (Enter/y)' : '批准 (Enter/y)', '拒绝 (Esc/n)', '编辑 JSON (e)']
+  const options = [conflict ? '接管并批准 (y)' : '批准 (y)', '拒绝 (Esc/n)', '编辑 JSON (e)']
   if (input.rememberOption) options.push(`批准并记住${directories.length > 1 ? ` ${directories.length} 个目录` : '此目录'} (r)`)
   if (!input.risk && !input.riskPending) options.push('解释风险 (^E)')
   const choices: string[][] = []
@@ -387,11 +411,13 @@ export function formatApprovalPromptLayout(input: FormatApprovalPromptInput, the
       : color(`${i + 1}. ${label}`, theme.muted)
     const rows = fit(`  ${glyph} ${text}`)
     if (directories.length && (i === 0 || (input.rememberOption && i === 3))) {
-      for (const directory of directories) rows.push(...fit(color(`     ${i === 0 ? '当前会话目录树' : '本工作区持久目录树'}：${directory}`, theme.muted)))
+      const scope = i === 0 ? '当前会话目录树' : '本工作区持久目录树'
+      if (compactGrant) rows.push(...fit(color('     ' + scope + ' · ' + directories.length + ' 个目录 · v 全文', theme.warning)))
+      else for (const directory of directories) rows.push(...fit(color('     ' + scope + '：' + directory, theme.muted)))
     } else if (input.rememberOption && i === 3) rows.push(...fit(color('     持久授权到本工作区', theme.muted)))
     choices.push(rows)
   })
-  const footer = input.showFooter === false ? [] : fit(color('Enter 确认 · v 全文（只读）', theme.muted))
+  const footer = input.showFooter === false ? [] : fit(color('↑↓ 选择 · Enter 确认 · v 全文 · Esc 拒绝', theme.muted))
   const ruleGlyph = useAsciiBorders() ? '-' : '─'
   const rule = color(ruleGlyph.repeat(Math.floor(width / displayWidth(ruleGlyph, WIDE))), theme.dim)
   const reserved = title.length + choices.flat().length + footer.length + 1
@@ -402,6 +428,7 @@ export function formatApprovalPromptLayout(input: FormatApprovalPromptInput, the
   const factBudget = Math.max(1, budget - (roomy ? 3 : 0))
   if (preview.length + risks.length <= factBudget) lines.push(...preview, ...risks)
   else if (factBudget > 0) {
+    hidden = true
     const commandAt = preview.findIndex(line => stripVTControlCharacters(line) === '  命令')
     if (commandAt >= 0) {
       lines.push(fit(color(`  命令  ${stripVTControlCharacters(preview[commandAt + 1] ?? '').trimStart()}`, theme.muted))[0]!)
@@ -416,6 +443,8 @@ export function formatApprovalPromptLayout(input: FormatApprovalPromptInput, the
   choices.forEach(rows => { choiceRows.push(lines.length); lines.push(...rows) })
   if (roomy) lines.push('')
   const footerRow = footer.length ? lines.length : null
-  lines.push(...footer)
-  return { lines, titleRow: 0, firstFactRow, choiceRows, footerRow }
+  const requiresReview = hidden && !input.reviewed
+  if (requiresReview && input.showFooter !== false) lines.push(...fit(color('请先按 v 查看全文 · Esc 拒绝', theme.warning)))
+  else lines.push(...footer)
+  return { lines, titleRow: 0, firstFactRow, choiceRows, footerRow, requiresReview }
 }

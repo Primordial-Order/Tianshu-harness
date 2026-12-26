@@ -15,6 +15,8 @@ export interface UIRecordInput {
   isError?: boolean
   partial?: boolean
   factLabel?: string
+  attention?: boolean
+  decision?: 'approved' | 'declined' | 'cancelled' | 'expired'
   summaryOnly?: boolean
   standalone?: boolean
   segmentStart?: boolean
@@ -26,6 +28,39 @@ const PAGE = 64
 const PREVIEW = 6000
 const TEXT_KEY = '(?:api[_-]?key|authorization|password|passwd|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|private[_-]?key|secret|token)'
 const TEXT_CREDENTIAL = new RegExp(`(${TEXT_KEY}["']?\\s*[:=]\\s*)(?:"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|(?:Bearer\\s+)?[^\\s,;"}&]+)`, 'gi')
+
+const FLAG_CREDENTIAL = new RegExp('(--' + TEXT_KEY + '\\s+)(?:"(?:\\\\.|[^"\\\\])*(?:"|$)|\\x27(?:\\\\.|[^\\x27\\\\])*(?:\\x27|$)|(?:Bearer\\s+)?[^\\s,;"}&]+)', 'gi')
+
+/** Keep whitespace and code layout on the live surface. Only the display copy is filtered. */
+export function displayText(text: string): string {
+  return redactText(enforceTextContract(text).replace(ANSI_SEQ_RE, ''))
+}
+
+function redactText(plain: string): string {
+  return plain.replace(/\b(?:sk|rk|ghp|github_pat)[_-][\w-]{8,}/g, '***')
+    .replace(FLAG_CREDENTIAL, '$1***')
+    .replace(TEXT_CREDENTIAL, '$1***')
+    .replace(/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer ***')
+    .replace(/\bdata:[^\s"'<>]*?,[^\s"'<>)]*/gi, 'data:[redacted]')
+}
+
+/** Retain object identity if no field was replaced, so a masked approval can require review. */
+export function displayToolInput(input: Record<string, unknown>): Record<string, unknown> {
+  const project = (value: unknown): unknown => {
+    if (typeof value === 'string') return displayText(value)
+    if (!value || typeof value !== 'object') return value
+    if (Array.isArray(value)) {
+      const next = value.map(project)
+      return next.some((v, i) => v !== value[i]) ? next : value
+    }
+    const entries = Object.entries(value)
+    const safe = entries.map(([key, child]) => [
+      key, SENSITIVE_HISTORY_KEY.test(key.replace(/[^a-z0-9]/gi, '')) ? '***' : project(child),
+    ] as const)
+    return safe.some((pair, i) => pair[1] !== entries[i]![1]) ? Object.fromEntries(safe) : value
+  }
+  return project(input) as Record<string, unknown>
+}
 
 function sanitizeHistoryValue(value: unknown): unknown {
   if (typeof value === 'string') return historyText(value)
@@ -40,16 +75,13 @@ export function historyText(text: string): string {
   if (/^\s*[[{]/.test(plain)) {
     try { return JSON.stringify(sanitizeHistoryValue(JSON.parse(plain))) } catch { /* Non-JSON text still receives pattern redaction. */ }
   }
-  return plain.replace(/\b(?:sk|rk|ghp|github_pat)[_-][\w-]{8,}/g, '***')
-    .replace(TEXT_CREDENTIAL, '$1***')
-    .replace(/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer ***')
-    .replace(/\bdata:[^\s"'<>]*?,[^\s"'<>)]*/gi, 'data:[redacted]')
+  return redactText(plain)
 }
 
 function parseHistoryRow(line: string): UIRecord {
   const record = JSON.parse(line) as UIRecord
   if (!record || !Number.isSafeInteger(record.id) || record.id <= 0 || typeof record.text !== 'string' || !['user', 'assistant', 'thinking', 'tool', 'approval', 'error', 'boundary', 'notice'].includes(record.kind)) throw new Error('历史记录格式无效')
-  return { ...record, text: historyText(record.text), ...(record.input ? { input: sanitizeHistoryValue(record.input) as Record<string, unknown> } : {}) }
+  return { ...record, text: historyText(record.text), ...(record.factLabel ? { factLabel: historyText(record.factLabel) } : {}), ...(record.input ? { input: sanitizeHistoryValue(record.input) as Record<string, unknown> } : {}) }
 }
 
 function historyPreview(text: string): string {
@@ -71,7 +103,7 @@ export class UIHistory {
       this.attention = undefined
       return
     }
-    if (record.kind === 'error' || record.isError || record.partial) this.attention = this.size
+    if (record.kind === 'error' || record.isError || record.partial || record.attention) this.attention = this.size
     if (record.kind === 'tool' && record.segmentStart) {
       if (!this.path && this.segments.length >= PAGE * 2) this.segments.shift()
       this.segments.push(this.size)
@@ -138,6 +170,7 @@ export class UIHistory {
   append(input: UIRecordInput): UIRecord {
     const text = historyText(input.text)
     const record: UIRecord = { ...input, text, id: ++this.sequence, time: Date.now() }
+    if (input.factLabel) record.factLabel = historyText(input.factLabel)
     if (input.input) record.input = sanitizeHistoryValue(input.input) as Record<string, unknown>
     try {
       if (this.path && !this.saveFailed) {

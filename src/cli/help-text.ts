@@ -23,6 +23,7 @@ Usage:
   rivet storage compact --apply <plan>             apply reviewed plan with all runtimes stopped
 
 Options:
+  --font-config <host> [preset]   print terminal font settings (vscode, iterm2, terminal, windows, wezterm)
   --model <name>           use a specific model (e.g. deepseek-v4-pro)
   --provider <name>        use a specific provider
   --profile <name>         boot with a named config profile (RIVET_HOME/profiles/<name>.json or built-in lean)

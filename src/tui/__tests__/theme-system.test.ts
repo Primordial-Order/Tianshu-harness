@@ -203,9 +203,9 @@ describe('auto theme detection helpers', () => {
     assert.equal(parseColorFgBg('junk'), null)
   })
 
-  it('autoThemeFor picks graphite for dark, paper for light', () => {
-    assert.equal(autoThemeFor('dark'), 'graphite')
-    assert.equal(autoThemeFor('light'), 'paper')
+  it('autoThemeFor uses the matching Tianshu palette', () => {
+    assert.equal(autoThemeFor('dark'), 'tianshu-dark')
+    assert.equal(autoThemeFor('light'), 'tianshu-light')
   })
 })
 

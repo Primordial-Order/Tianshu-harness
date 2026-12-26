@@ -30,7 +30,7 @@ test('final turn stopReason=max_tokens → 截断提示行；正常收尾不落'
   assert.ok(!stripAnsi(app.getScrollbackContent().slice(previousContent.length)).includes('token 上限'), '正常收尾不得再次提交截断提示')
 })
 
-test('onModelRetry → 静态警告行带类别中文名与等待秒数', async () => {
+test('onModelRetry → 活动行带类别中文名与等待秒数', async () => {
   const { app, out } = makeApp()
   app.setStreamingState(true)
   out.chunks.length = 0

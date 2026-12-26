@@ -99,12 +99,13 @@ import { TIER_HINT, TIER_TO_WIRE, formatPermissionLabel, formatTierLabel } from 
 import { readFileSync, statSync } from 'node:fs'
 import { join as pathJoin } from 'node:path'
 import { formatWelcome } from './tui/format/welcome.js'
-import { settleWelcomeGreeting } from './tui/welcome-greeting.js'
+import { collectWelcomeRuntimeContext } from './tui/welcome-context.js'
+import { settleWelcomeGreeting, showWelcomeGreeting } from './tui/welcome-greeting.js'
 import { commitWelcomeStellarIdentityLine } from './tui/account-status.js'
 import { resolveOrchestrationHintEnabled } from './tui/engine/orchestration-hint.js'
 import { HANDOFF_NUDGE_RATIO, formatHandoffNudge } from './tui/handoff.js'
 import { formatDomainDriftNudge } from './tui/domain-drift-nudge.js'
-import { color } from './tui/engine/ansi.js'
+import { color, setMonochrome } from './tui/engine/ansi.js'
 import type { RewindMode } from './tui/format/rewind.js'
 import { buildDisconnectEntries, toChoiceEntries, buildConfirmTitle, buildDisconnectImpactText, buildPostDeleteMessage, buildRetargetEntries, toRetargetChoiceEntries, buildRetargetTitle, type DisconnectEntry, type PostDeleteRuntimeOutcome } from './tui/disconnect-flow.js'
 import { explainToolRisk } from './agent/risk-explain.js'
@@ -115,11 +116,13 @@ import { parseScrollbackTranscript } from './tui/scrollback-transcript.js'
 import { buildWorkerDetailContent } from './tui/worker-detail.js'
 import { killAllSync } from './tools/process-tracker.js'
 import { registerExitCleanup } from './tui/engine/exit-cleanup.js'
-import { getTheme, getActiveThemeName, setTheme, THEMES, listCustomThemes, resolveThemeEntry, type ThemeName } from './tui/theme.js'
+import { getTheme, setTheme, setTerminalBackground } from './tui/theme.js'
+import { themePickerData } from './tui/appearance-options.js'
+import { homeLanguage } from './tui/font-presets.js'
 import { AppearanceSetupCancelled, promptAppearanceSetup, shouldOfferAppearanceSetup } from './cli/appearance-onboarding.js'
 import { hasExistingFrontendConfig, loadFrontendPreferences, saveFrontendPreferences } from './tui/frontend-preferences.js'
 import { loadCustomThemes } from './tui/theme-custom.js'
-import { detectTerminalBackground, autoThemeFor } from './tui/theme-detect.js'
+import { detectTerminalBackground } from './tui/theme-detect.js'
 import { configureSpinnerVerbs, setReducedMotion } from './tui/format/spinner-status.js'
 import { StatusLineRunner } from './tui/statusline.js'
 import { buildVerboseTranscript } from './tui/transcript-verbose.js'
@@ -772,12 +775,14 @@ async function main() {
     process.exit(1)
   }
 
+  setMonochrome(!!process.env.NO_COLOR || process.env.FORCE_COLOR === '0' || process.env.TERM === 'dumb')
   const existingAppearanceConfig = hasExistingFrontendConfig()
   const appearancePrefs = loadFrontendPreferences({ existingConfig: existingAppearanceConfig })
-  let appearanceChoice: string | undefined
-  if (shouldOfferAppearanceSetup({ existingConfig: existingAppearanceConfig, completed: appearancePrefs.appearanceSetup === 'done', tty: !!stdout.isTTY && !!stdin.isTTY, screenReader: wantScreenReader, recovery: forceRecoveryCli })) {
+  let appearanceChoice: Awaited<ReturnType<typeof promptAppearanceSetup>> | undefined
+  if (!skipWelcome && process.env.TERM !== 'dumb' && shouldOfferAppearanceSetup({ existingConfig: existingAppearanceConfig, completed: appearancePrefs.appearanceSetup === 'done', tty: !!stdout.isTTY && !!stdin.isTTY, screenReader: wantScreenReader, recovery: forceRecoveryCli })) {
     try {
-      appearanceChoice = (await promptAppearanceSetup({ stdin, stdout, defaultTheme: 'cobalt' })).themeName
+      setTerminalBackground(await detectTerminalBackground({ stdin, stdout }))
+      appearanceChoice = await promptAppearanceSetup({ stdin, stdout, defaultTheme: 'auto', preferences: appearancePrefs })
     } catch (error) {
       if (error instanceof AppearanceSetupCancelled) { process.exitCode = 130; return }
       throw error
@@ -785,7 +790,8 @@ async function main() {
   }
 
   // ── Bootstrap agent runtime ──────────────────────────────────
-  process.stderr.write('[T9] Initializing agent runtime...\n')
+  const initialLang = homeLanguage(appearanceChoice?.homeLanguage ?? appearancePrefs.homeLanguage)
+  process.stderr.write(initialLang === 'en' ? 'Tianshu · Opening workspace…\n' : '天枢 · 正在打开工作区…\n')
   maybePrintStaticPromptCacheWarning()
 
   // ── 项目授信前置提示（配置加载前）────────────────────────────
@@ -825,7 +831,7 @@ async function main() {
       // readline 版仅保留给 `rivet config setup` CLI（manager.ts）。
       process.stderr.write(forceRecoveryCli
         ? `\n[T9] ${msg}\nUse rivet config setup to configure a provider, then restart.\n\n`
-        : `\n[T9] ${msg}\nStarting in degraded mode — /connect 向导将自动打开...\n\n`)
+        : initialLang === 'en' ? '\nOpening provider setup…\n' : '\n正在打开模型配置向导…\n')
       ctx = await bootstrapInteractiveSession({
         cwd: process.cwd(),
         args,
@@ -839,35 +845,23 @@ async function main() {
     }
   }
 
-  // ── 主题装载 ──────────────────────────────────────────────────
-  // 1. 注册 ~/.rivet/themes/*.json 自定义主题（custom:<name> 引用）
-  // 2. 解析配置值：'auto' → OSC 11 背景检测（500ms 超时，COLORFGBG 兜底）
-  //    → graphite(dark)/paper(light)。未配置与未知名落到 cobalt
-  //    （2026-09 用户指定；2026-07-07~07-17 本就是默认），与 theme.ts 内存默认对齐。
-  // 3. 已持久化的 ui.theme（含旧默认 tianshu）照旧尊重，不改写磁盘。
   loadCustomThemes()
   if (appearanceChoice) {
+    const { themeName, homeLanguage, fontPreset } = appearanceChoice
     try {
-      setUiConfig({ theme: appearanceChoice })
-      saveFrontendPreferences({ ...appearancePrefs, appearanceSetup: 'done' })
+      setUiConfig({ theme: themeName })
+      saveFrontendPreferences({ ...appearancePrefs, homeLanguage, fontPreset, appearanceSetup: 'done' })
     } catch (error) {
       process.stderr.write(`外观已用于本会话，保存默认失败：${(error as Error).message}\n`)
     }
+  } else if (!forceRecoveryCli && !wantScreenReader && !ctx.config.ui?.screenReader) {
+    // Resolve once, before the app owns stdin. Keep 'auto' as the preference
+    // so that /theme can switch back to it in the same session.
+    setTerminalBackground(await detectTerminalBackground({ stdin, stdout }))
   }
-  const configuredTheme = appearanceChoice ?? ctx.config.ui?.theme ?? 'cobalt'
-  let themeName: string = configuredTheme
-  if (configuredTheme === 'auto' && !forceRecoveryCli) {
-    // 必须在 TUI 接管 stdin 前查询——此处 raw-mode 探测后即恢复。
-    const detected = await detectTerminalBackground()
-    themeName = autoThemeFor(detected)
-    if (process.env['RIVET_DEBUG']) {
-      process.stderr.write(`[T9] Theme auto-detect: ${detected} background → ${themeName}\n`)
-    }
-  }
-  if (!setTheme(themeName)) setTheme('cobalt')
-  const theme = getTheme()
+  let defaultTheme: string = appearanceChoice?.themeName ?? ctx.config.ui?.theme ?? 'auto'
+  if (!setTheme(defaultTheme)) { defaultTheme = 'auto'; setTheme(defaultTheme) }
 
-  // ── Spinner 词池 / reducedMotion 配置接线 ─────────────────────
   if (ctx.config.ui?.spinnerVerbs?.length) {
     configureSpinnerVerbs(ctx.config.ui.spinnerVerbs, ctx.config.ui.spinnerVerbsMode ?? 'replace')
   }
@@ -935,6 +929,7 @@ async function main() {
   app = new TuiApp({
     stdout,
     stdin,
+    deferInputUntilStart: true,
     cols: stdout.columns,
     rows: stdout.rows,
     modelName,
@@ -956,7 +951,8 @@ async function main() {
   const tuiApp = app!
   await initializeFrontendHistory(tuiApp, ctx)
   tuiApp.setScreenReader(screenReaderMode)
-  tuiApp.setApprovalMode(ctx!.config.agent.approval)
+  if (appearanceChoice) tuiApp.setFrontendPreferences({ ...tuiApp.getFrontendPreferences(), fontPreset: appearanceChoice.fontPreset, homeLanguage: appearanceChoice.homeLanguage })
+  tuiApp.setApprovalMode(ctx.agent.config.approvalMode ?? ctx.config.agent.approval)
   // routing nudge 数据源：workers.profiles 或 review.profiles 任一非空 = 已配置。
   tuiApp.setRoutingConfiguredProvider(() => {
     const cfg = ctx!.config
@@ -1356,32 +1352,7 @@ async function main() {
         },
       }
     },
-    themePickerData: () => {
-      const currentTheme = getActiveThemeName()
-      const defaultTheme = ctx?.config.ui?.theme
-      // 内置主题 + ~/.rivet/themes/*.json 自定义主题（custom: 前缀）。
-      // 描述从主题元数据取（theme-palettes.ts 单一事实来源）。
-      const builtins = (Object.keys(THEMES) as ThemeName[]).map(t => ({
-        name: t as string,
-        current: t === currentTheme,
-        isDefault: t === defaultTheme,
-        description: THEMES[t].description,
-      }))
-      const customs = listCustomThemes().map(n => {
-        const key = `custom:${n}`
-        return {
-          name: key,
-          current: key === currentTheme,
-          isDefault: key === defaultTheme,
-          description: resolveThemeEntry(key)?.description ?? 'Custom color theme',
-        }
-      })
-      return {
-        entries: [...builtins, ...customs],
-        selectedIndex: 0,
-      }
-    },
-    // Effort / Permission 选择面板——/effort 或 /permission 无参数时弹出，上下选择 + 回车确认。
+    themePickerData: () => themePickerData(defaultTheme, tuiApp.getFrontendPreferences().homeLanguage),
     choicePanelData: () => {
       if (tuiApp.choicePanelKind === 'permission') {
         const current = resolveApprovalMode(ctx?.agent.config.approvalMode)
@@ -1552,20 +1523,21 @@ async function main() {
       tuiApp.commitStatic(`⚠️ 设置默认失败: ${(err as Error).message}`)
     }
   }, /* themePickerExec: */ (themeName: string) => {
-    // Theme Picker Enter 回调：切换主题。
-    setTheme(themeName as ThemeName)
+    if (!setTheme(themeName)) return
     tuiApp.forceRedraw()
-    tuiApp.commitStatic(`Theme switched to: ${themeName}`)
+    const en = homeLanguage(tuiApp.getFrontendPreferences().homeLanguage) === 'en'
+    tuiApp.commitStatic(en ? `Session theme · ${themeName}` : `本次会话主题 · ${themeName}`)
   }, /* themePickerSaveDefaultExec: */ (themeName: string) => {
-    // Theme Picker S 键回调：切换主题 + 设为默认并持久化。
-    setTheme(themeName as ThemeName)
+    if (!setTheme(themeName)) return
     tuiApp.forceRedraw()
-    tuiApp.commitStatic(`Theme switched to: ${themeName}`)
+    const en = homeLanguage(tuiApp.getFrontendPreferences().homeLanguage) === 'en'
     try {
       setUiConfig({ theme: themeName })
-      tuiApp.commitStatic(`已设为默认主题：${themeName}（重启后仍生效）`)
+      defaultTheme = themeName
+      tuiApp.commitStatic(en ? `Default theme saved · ${themeName}` : `已保存默认主题 · ${themeName}`)
     } catch (err) {
-      tuiApp.commitStatic(`⚠️ 设置默认失败: ${(err as Error).message}`)
+      const label = en ? 'Applied for this session only' : '默认主题保存失败，仅当前会话生效'
+      tuiApp.commitStatic(`${label} · ${(err as Error).message}`)
     }
   }, /* choicePanelExec: */ (id: string) => {
     // 应用并持久化权限模式：会话内即时生效（agent）+ 底栏 badge 同步（tuiApp）+
@@ -1705,19 +1677,21 @@ async function main() {
     const label = id === 'auto' ? 'Auto（按任务复杂度自动选档）' : choice!.label
     tuiApp.commitStatic(`Reasoning effort → ${label}`)
   }, /* connectExec: */ (commit, summary) => {
+    const en = homeLanguage(tuiApp.getFrontendPreferences().homeLanguage) === 'en'
     // Connect 向导提交回调：写盘 → 重载 → 内存回填 → 即时切到新默认模型。
     // 返回 false = 写盘失败——app 侧据此保留草稿（恢复场景下输入不作废）。
     try {
       persistConnectCommit(commit)
     } catch (e) {
-      tuiApp.commitStatic(`⚠️ 配置保存失败: ${e instanceof Error ? e.message : String(e)}`)
+      tuiApp.commitStatic(`⚠️ ${en ? 'Could not save configuration' : '配置保存失败'} · ${e instanceof Error ? e.message : String(e)}`)
       return false
     }
 
     // OAuth 型（codex）：配置已落盘但 token 未就位——不热切换（切了也 401），
     // 指引 /login 完成浏览器授权（此前文案写「直接开始对话」，与未登录事实矛盾）。
     if (commit.mode === 'preset' && commit.needsLogin) {
-      tuiApp.commitStatic(`✅ ${summary}\n下一步：/login 完成浏览器登录（token 自动落盘并续期），然后再开始对话。`)
+      tuiApp.commitStatic(en ? `${summary}\nUse /login to sign in through your browser before starting a conversation.`
+        : `✅ ${summary}\n下一步：/login 完成浏览器登录（token 自动落盘并续期），然后再开始对话。`)
       return true
     }
 
@@ -1743,6 +1717,11 @@ async function main() {
       }
     } catch { /* fall through to restart hint */ }
 
+    if (en) {
+      const help = liveApplied ? 'Start typing to begin.' : 'Saved. Restart Tianshu if the model has not changed.'
+      tuiApp.commitStatic(`${summary}\n${help} Use /model to switch models or /connect to add another provider.`)
+      return true
+    }
     tuiApp.commitStatic(
       liveApplied
         ? `✅ ${summary}\n下一步：直接开始对话——/model 可随时切换模型，/connect 可再添加服务商。`
@@ -1959,7 +1938,7 @@ async function main() {
     if (eventStream) sinks.push(eventStream.sink)
     if (screenReaderMode) {
       sinks.push((event) => {
-        const line = formatEventForScreenReader(event)
+        const line = formatEventForScreenReader(event, 'tui')
         if (line) app!.commitStatic(line)
       })
     }
@@ -2164,25 +2143,38 @@ async function main() {
     // 是域个性，两个框并排时风格断裂。（提前取 id：let  narrowing 不进闭包）
     const sessionDomainId = ctx.agent.getSessionDomain()?.id
     const welcomeContext = ctx
+    const welcomeRuntime = existingMsgCount === 0
+      ? collectWelcomeRuntimeContext({
+          cwd: welcomeContext.cwd,
+          sessionId: welcomeContext.sessionId,
+          gitBranch,
+          domainId: sessionDomainId,
+          mcpManager: welcomeContext.refs.mcpManager,
+        })
+      : undefined
     tuiApp.setWorkspaceWelcome((columns, availableRows) => formatWelcome({
-      modelName,
-      cwd: process.cwd(),
+      modelName: tuiApp.getModelInfo().modelName,
+      cwd: welcomeContext.cwd,
+      screenReader: screenReaderMode,
       sessionId: welcomeContext.sessionId,
       priorMsgCount: existingMsgCount,
       columns,
       availableRows,
       numericId: welcomeContext.agent.sessionNumericId,
+      preferences: tuiApp.getFrontendPreferences(),
+      environment: welcomeRuntime?.environment,
+      recentSessions: welcomeRuntime?.recentSessions,
       compact: screenReaderMode ? true : resolveFrontendWelcomeCompact(tuiApp.getFrontendPreferences().welcome, guideShow),
       guide: guideShow,
       version: welcomeVersion,
-      approvalMode: welcomeContext.config.agent.approval,
+      approvalMode: welcomeContext.agent.config.approvalMode ?? welcomeContext.config.agent.approval,
       reasoningEffort: (welcomeContext.agent.planModeState === 'planning')
         ? 'max'
         : (welcomeContext.agent.config.autoReasoning && !welcomeContext.agent.userReasoningOverride)
           ? 'auto'
           : (welcomeContext.agent.getReasoningEffort() ?? welcomeContext.agent.config.reasoningEffort),
       separator: starDomainRegistry.list().find(d => d.id === sessionDomainId)?.uiPersona?.separator,
-    }, theme))
+    }, getTheme()), { home: !existingMsgCount && !screenReaderMode })
     // 展示即写(P1-1):无论是否交互,引导版只出现一次;幂等。
     if (guideShow) markWelcomeGuideShown()
   }
@@ -2208,10 +2200,10 @@ async function main() {
   // 欢迎页问候语 settle(P1-2):零启动延迟,LLM ≤1.2s 竞速,失败静默算法兜底;
   // 主体在 src/tui/welcome-greeting.ts(巨石只降不升,沿接缝拆出)。
   // busy/输入中守卫在 settle 内部 commit 时复查(审查 #6)——外层不预判。
-  if (!skipWelcome && stdout.isTTY === true) {
+  if (!skipWelcome && existingMsgCount === 0 && !screenReaderMode && stdout.isTTY === true) {
     const settleApp = app
     settleWelcomeGreeting({
-      enabled: true,
+      enabled: showWelcomeGreeting(tuiApp.getFrontendPreferences()),
       isTty: true,
       isAgentBusy: () => settleApp.isAgentBusy,
       isInputPending: () => settleApp.getInputValue() !== '' || settleApp.getInputImagesCount() > 0,
@@ -2262,10 +2254,14 @@ async function main() {
   // 用户纯取消过一次（无进展未落草稿）→ 哨兵抑制自动弹窗，降级为单行提示。
   if (ctx && !ctx.auth && (!ctx.apiKey || ctx.apiKey.trim() === '') && existingMsgCount === 0) {
     if (getOnboardingState().shouldShow) {
-      app.commitStatic('尚未配置模型服务商的 API 密钥 — 正在打开配置向导（/connect 可随时再次打开）。')
+      app.commitStatic(initialLang === 'en'
+        ? 'No provider configured. Opening setup. You can return with /connect.'
+        : '尚未配置模型服务商的 API 密钥 — 正在打开配置向导（/connect 可随时再次打开）。')
       app.startConnect(undefined, ctx?.config.provider.default)
     } else {
-      app.commitStatic('尚未配置模型密钥——/connect 打开配置向导（自动弹窗已按你的选择关闭）。')
+      app.commitStatic(initialLang === 'en'
+        ? 'No provider configured. Run /connect to set one up.'
+        : '尚未配置模型密钥——/connect 打开配置向导（自动弹窗已按你的选择关闭）。')
     }
   }
 

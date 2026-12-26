@@ -19,6 +19,7 @@ import {
   type SettingsFieldKind,
   type SettingsOption,
 } from './settings-model.js'
+import type { HomeLanguage } from './font-presets.js'
 
 export type SettingsMode = 'browse' | 'search' | 'picker' | 'editor' | 'confirm-discard'
 export type SettingsFocus = 'categories' | 'fields'
@@ -49,7 +50,7 @@ export interface SettingsView {
   fields: SettingsViewField[]
   fieldIndex: number
   /** `picker` mode: the enum choice list for the selected field. */
-  picker?: { label: string; options: SettingsOption[]; index: number }
+  picker?: { label: string; options: SettingsOption[]; index: number; homeLanguage?: HomeLanguage }
   /** `editor` mode: free-text / integer buffer for the selected field. */
   editor?: { label: string; buffer: string; hint?: string }
   /** Validation failure for the last edit attempt. */
@@ -132,6 +133,7 @@ export class SettingsFlow {
         options: field.options?.(this.current, this.env) ?? [],
         index: this.pickerIndex,
       }
+      if (field.id === 'frontend.welcome') view.picker.homeLanguage = this.current.frontend?.homeLanguage
     }
     if (this.mode === 'editor' && field) {
       view.editor = { label: field.label, buffer: this.buffer, hint: field.hint }

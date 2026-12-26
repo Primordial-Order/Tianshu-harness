@@ -61,6 +61,7 @@ describe('读屏档 — 动态段出局', () => {
     // 借「切档」这个内容确实会变的时刻观测——内容不变时无变化短路会让任何
     // 重绘都不写字节，forceRedraw 也绕不过去（它只失效 memo）。
     const { app, out } = makeApp(false)
+    app.setInput('检查 draft')
     app.callbacks.onThinkingDelta('reasoning about the problem')
     await tick()
 
@@ -70,7 +71,12 @@ describe('读屏档 — 动态段出局', () => {
 
     assert.ok(text.trim().length > 0, '切档必须触发一次真实重绘')
     assert.doesNotMatch(text, /reasoning about the problem/, '切档后动态段应已消失')
-    assert.match(text, /❯/, '输入框提示符必须留下 —— 用户还要打字')
+    assert.match(text, /> 检查 draft/, '读屏档保留可编辑的草稿，并使用纯文本提示符')
+    assert.doesNotMatch(text, /❯/, '读屏档不朗读装饰字形')
+    out.chunks.length = 0
+    app.setScreenReader(false)
+    assert.match(stripAnsi(out.chunks.join('')), /❯ 检查 draft/, '退出读屏档时恢复常规提示符和原草稿')
+    app.dispose()
   })
 })
 

@@ -15,6 +15,8 @@ export interface FormatDiffInput {
   maxLines?: number
   /** 行内 word-level 高亮：配对相邻 del→add 行，差异 token 加粗（默认 true）。 */
   inlineDiff?: boolean
+  /** Keep hunk numbers from the original text while hiding unchanged context in the conversation. */
+  changesOnly?: boolean
 }
 
 const DEFAULT_MAX_LINES = 50
@@ -171,14 +173,17 @@ export function formatDiff(input: FormatDiffInput, theme: RivetTheme): string[] 
 
   const lineNumbers = computeLineNumbers(allLines)
   const gutterWidth = lineNumbers
-    ? Math.max(3, ...lineNumbers.filter((l): l is string => l !== null).map(l => l.length))
+    ? lineNumbers.reduce((max, label) => Math.max(max, label?.length ?? 0), 3)
     : 0
 
   const truncated = allLines.length > maxLines
   const headCount = Math.floor(maxLines / 2)
   type Row = { line: string; label: string | null }
   const rows: Row[] = allLines.map((line, i) => ({ line, label: lineNumbers?.[i] ?? null }))
-  const displayRows: Row[] = truncated
+  const displayRows: Row[] = input.changesOnly ? rows.filter(row => {
+    const type = classifyLine(row.line)
+    return type === 'add' || type === 'del'
+  }).slice(0, maxLines) : truncated
     ? [...rows.slice(0, headCount), { line: hiddenLinesMarker(allLines.length - maxLines), label: null }, ...rows.slice(-headCount)]
     : rows
 
@@ -202,7 +207,7 @@ export function formatDiff(input: FormatDiffInput, theme: RivetTheme): string[] 
   const lines: string[] = []
 
   // Summary header
-  lines.push(color(`diff: +${stats.adds} −${stats.dels}${truncated ? ` (${allLines.length} total, showing ${maxLines})` : ''}`, theme.secondary))
+  if (!input.changesOnly) lines.push(color(`diff: +${stats.adds} −${stats.dels}${truncated ? ` (${allLines.length} total, showing ${maxLines})` : ''}`, theme.secondary))
 
   // Content
   for (let i = 0; i < displayRows.length; i++) {

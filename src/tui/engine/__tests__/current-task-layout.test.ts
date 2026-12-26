@@ -45,7 +45,7 @@ for (const cols of [120, 40, 20]) {
     const mode = frame.findIndex(line => line.region === 'mode')
     const composer = frame.findIndex(line => line.region === 'composer')
     assert.ok(status >= frame.length - reservedTail && status < mode, '活动状态属于输入框上方 chrome')
-    assert.ok(mode < composer, '指标行仍紧邻输入框')
+    assert.ok(status < composer && mode === frame.length - 1 && mode > composer, '状态上置，权限与按键在输入框下方')
     assert.ok(displayWidth(frame[status]!.text, { ambiguousAsWide: true }) < cols, '活动状态不能超出终端宽度')
 
     app.callbacks.onToolUse('tool', 'run_tests', { command: 'pwd' })

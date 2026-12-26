@@ -122,7 +122,7 @@ export async function maybeYieldForUserActivity(input: YieldCheckInput): Promise
   const probe = input.probe ?? (() => probeUserIdleMs())
   const idleMs = await probe()
   if (!isUserActive(idleMs, thresholdMs)) return null
-  return { isError: true, content: yieldMessage(idleMs, thresholdMs) }
+  return { isError: true, commandState: 'yielded', content: yieldMessage(idleMs, thresholdMs) }
 }
 
 // ── 执行期让出（issue #235 期望行为 1 的另一半 · 收编公开仓 PR #257）────

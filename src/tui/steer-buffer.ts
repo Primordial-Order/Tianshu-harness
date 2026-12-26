@@ -208,6 +208,11 @@ export class SteerBuffer {
   }
 
   /** Take back the most recently queued message (Up-arrow recall). */
+  peekLastEntry(): { entry: SteerEntry; count: number } | null {
+    const entry = this.pending.at(-1)
+    return entry ? { entry, count: this.pending.length } : null
+  }
+
   popLastEntry(): SteerEntry | null {
     if (this.pending.length === 0) return null
     const last = this.pending.pop()!

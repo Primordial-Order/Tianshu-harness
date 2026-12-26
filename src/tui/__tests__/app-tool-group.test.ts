@@ -79,7 +79,7 @@ test('#1 read×3 + write → write 到达时 flush 3 条 read 的组', () => {
   tr(app, 'w1', 'write_file', 'ok')
 
   const text = scrollbackPlain(app)
-  assert.ok(text.includes('Read 3 files'), `expected 'Read 3 files' in: ${text.slice(0, 500)}`)
+  assert.ok(text.includes('已读 3 个文件'), `expected '已读 3 个文件' in: ${text.slice(0, 500)}`)
   assert.ok(!text.includes('content a'), 'default success group hides full output')
   assert.ok(!text.includes('content b'), 'default success group hides full output')
   assert.ok(!text.includes('content c'), 'default success group hides full output')
@@ -98,7 +98,7 @@ test('#2 read(id=A)+read(id=B) 并行，result(B) 先到 → 按 id 正确绑定
   tr(app, 'w1', 'write_file', 'ok')
 
   const text = scrollbackPlain(app)
-  assert.ok(text.includes('Read 2 files'), '2 read files in group')
+  assert.ok(text.includes('已读 2 个文件'), '2 read files in group')
   assert.ok(!text.includes('content A'), 'default group hides successful output')
   assert.ok(!text.includes('content B'), 'default group hides successful output')
   const group = (app as any).toolGroupController.getLastCollapsedGroup()
@@ -148,7 +148,7 @@ test('#4 collapsible terminal result 后 pendingTools 不残留', () => {
   tr(app, 'w1', 'write_file', 'ok')
 
   const text = scrollbackPlain(app)
-  assert.match(text, /Read\s+a\.ts · 完成/, 'completed read should be flushed')
+  assert.match(text, /[✓+] Read\s+a\.ts/, 'completed read should be flushed')
   assert.equal((app as any).toolGroupController.getPendingSize(), 0, 'terminal tools must not leave pending cards')
   assert.equal((app as any).toolGroupController.isActiveGroup(), false, 'completed group must be flushed')
 })
@@ -171,7 +171,7 @@ test('G4 flush 后迟到 collapsible result → 自动开新组', () => {
 
   const text = scrollbackPlain(app)
   assert.ok(text.includes('Read 1 file'), 'interrupted mixed group keeps an aggregate summary')
-  assert.match(text, /Read\s+b\.ts · 完成/, 'late result opens and flushes its own group')
+  assert.match(text, /[✓+] Read\s+b\.ts/, 'late result opens and flushes its own group')
   assert.ok(!text.includes('content a'), 'default success output stays out of scrollback')
   assert.ok(!text.includes('content b late'), 'late success output also stays out of scrollback')
 })
@@ -226,7 +226,7 @@ test('并行 read 乱序 err→ok→ok：两跳成功结果都保留在同一组
 
   const text = scrollbackPlain(app)
   assert.ok(
-    text.includes('Read 2 files'),
+    text.includes('已读 2 个文件'),
     `两跳成功结果必须同组落地（修复前丢 r3 只剩 Read 1 file）；实际前 400 字：${text.slice(0, 400)}`,
   )
   assert.ok(!text.includes('content b'), '默认成功组隐藏正文')
@@ -247,7 +247,7 @@ test('turnComplete 时 flush 残余折叠组', () => {
   app.callbacks.onTurnComplete({ input_tokens: 100, output_tokens: 50 }, 1, true)
 
   const text = scrollbackPlain(app)
-  assert.match(text, /Read\s+a\.ts · 完成/, 'read should be flushed on turnComplete')
+  assert.match(text, /[✓+] Read\s+a\.ts/, 'read should be flushed on turnComplete')
   assert.ok(!text.includes('content'), 'default scrollback keeps only the successful read title')
 })
 
@@ -264,7 +264,7 @@ test('abort 时 flush 残余折叠组', () => {
   app.callbacks.onAbort()
 
   const text = scrollbackPlain(app)
-  assert.ok(text.includes('Read 2 files'), 'group should be flushed on abort')
+  assert.ok(text.includes('已读 2 个文件'), 'group should be flushed on abort')
   assert.ok(!text.includes('content a'), 'default success group hides full output')
   assert.ok(!text.includes('content b'), 'default success group hides full output')
   ;(app as any).expandLastTruncatedTool()
@@ -294,10 +294,10 @@ test('flush 后 scrollback 中折叠组渲染正确，含 ctrl+o 提示', () => 
   tr(app, 'w1', 'write_file', 'ok')
 
   const text = scrollbackPlain(app)
-  assert.ok(text.includes('Read 4 files'), 'collapsed group summary')
+  assert.ok(text.includes('已读 4 个文件'), 'collapsed group summary')
   assert.ok(text.includes('ctrl+o 展开'), 'should hint ctrl+o for >3 entries')
-  assert.ok(!text.includes('a.ts'), 'multi-entry success summary omits individual paths')
-  assert.ok(!text.includes('b.ts'), 'multi-entry success summary omits individual paths')
+  assert.match(text, /a\.ts、b\.ts 等/, 'show two representative filenames in order')
+  assert.doesNotMatch(text, /c\.ts|d\.ts|a content|b content/, 'no extra cards or bodies')
 })
 
 

@@ -188,8 +188,9 @@ Bad: grep(pattern="x") (too broad — will match too many lines)`,
       const INCOMPLETE_NOTE = incompleteReason
         ? `[grep] 回退搜索不完整（${incompleteReason}）：以下结果不覆盖全部文件——缩小 path 或改用更具体的 glob 重试。\n`
         : ''
+      const coverage = incompleteReason || truncated ? { searchOutcome: 'incomplete' as const } : {}
       if (results.length === 0 && !truncated) {
-        return { content: `[grep] 未找到 ripgrep (rg) 或其执行失败；已使用慢速回退。\n${INCOMPLETE_NOTE}${incompleteReason ? '' : GREP_EMPTY_RESULT}` }
+        return { searchOutcome: incompleteReason ? 'incomplete' : 'empty', content: `[grep] 未找到 ripgrep (rg) 或其执行失败；已使用慢速回退。\n${INCOMPLETE_NOTE}${incompleteReason ? '' : GREP_EMPTY_RESULT}` }
       }
       const FALLBACK_PREFIX = '[grep] 未找到 ripgrep (rg) 或其执行失败；已使用慢速回退。\n' + INCOMPLETE_NOTE
       const matches = results.join('\n')
@@ -201,7 +202,7 @@ Bad: grep(pattern="x") (too broad — will match too many lines)`,
       if (params.artifactStore) {
         if (hintedText.length < artifactThreshold) {
           debugLog(`[artifact-skip] tool=grep pattern=${grepPatternLabel(pattern)} raw=${hintedText.length} threshold=${artifactThreshold}`)
-          return { content: boundGrepContent(hintedText, modelCap) }
+          return { ...coverage, content: boundGrepContent(hintedText, modelCap) }
         }
         debugLog(`[artifact-wrap] tool=grep pattern=${grepPatternLabel(pattern)} raw=${hintedText.length} threshold=${artifactThreshold}`)
         const { summary, sections } = summarizeGrepResult(hintedText, pattern)
@@ -214,11 +215,12 @@ Bad: grep(pattern="x") (too broad — will match too many lines)`,
         })
         const truncated = boundGrepContent(hintedText, modelCap)
         return {
+          ...coverage,
           content: `${truncated}\n\n${summary}\n使用 read_section(artifactId="${artifactId}", section="L1-L500") 获取完整匹配列表。\n[artifact:${artifactId}]`,
         }
       }
 
-      return { content: boundGrepContent(hintedText, modelCap) }
+      return { ...coverage, content: boundGrepContent(hintedText, modelCap) }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err)
       return { content: `错误：${message}`, isError: true }
@@ -465,7 +467,8 @@ async function tryRipgrep(
       binary, cwd, path: absPath, pattern, glob, literal, contextLines,
       maxResults, timeoutMs: TIMEOUT_MS, signal: abortSignal,
     })
-    if (lines.length === 0) return { content: GREP_EMPTY_RESULT }
+    const coverage = truncated ? { searchOutcome: 'incomplete' as const } : {}
+    if (lines.length === 0) return { searchOutcome: truncated ? 'incomplete' : 'empty', content: GREP_EMPTY_RESULT }
     const matches = lines.join('\n')
     const text = matches + (truncated ? `\n${grepTruncationMarker(matches)}` : '')
     let hintedText = appendLogRangeHints(text, searchPath)
@@ -476,10 +479,10 @@ async function tryRipgrep(
       try {
         const artifactId = await artifactStore.save({ tool: 'grep', target: absPath, rawContent: hintedText, summary, sections })
         const text = boundGrepContent(hintedText, modelCap)
-        return { content: `${text}\n\n${summary}\n使用 read_section(artifactId="${artifactId}", section="L1-L500") 获取完整匹配列表。\n[artifact:${artifactId}]` }
+        return { ...coverage, content: `${text}\n\n${summary}\n使用 read_section(artifactId="${artifactId}", section="L1-L500") 获取完整匹配列表。\n[artifact:${artifactId}]` }
       } catch { /* use the bounded inline result */ }
     }
-    return { content: boundGrepContent(hintedText, modelCap) }
+    return { ...coverage, content: boundGrepContent(hintedText, modelCap) }
   } catch (error) {
     debugLog(`[grep] rg fallback: ${error instanceof Error ? error.message : String(error)}`)
     return null

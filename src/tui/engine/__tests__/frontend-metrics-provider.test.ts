@@ -20,6 +20,7 @@ test('frontend metrics provider carries the session CVM count into the new works
   const out = new MockOut()
   const app = new TuiApp({ stdin: new MockIn() as unknown as ReadStream, stdout: out as unknown as WriteStream, cols: 120, rows: 24 })
   app.setFrontendPreferences({ ...DEFAULT_FRONTEND_PREFERENCES, renderer: 'classic' })
+  app.glanceDensity = 'full'
   app.start()
   app.setMetricsProvider(createFrontendMetricsProvider(app, () => runtime as unknown as BootstrapContext))
   try {

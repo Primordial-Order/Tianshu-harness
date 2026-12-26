@@ -14,6 +14,7 @@
  */
 
 import { test } from 'node:test'
+import { assertSingleComposer } from './_capture-frame.js'
 import assert from 'node:assert/strict'
 import type { ReadStream, WriteStream } from 'node:tty'
 import { TuiApp } from '../app.js'
@@ -68,8 +69,36 @@ test('start() first frame is a clean append (no stale moveToTop after pre-start 
   assert.ok(!CURSOR_UP.test(contentZone), `start() 首帧内容区不得含 cursorUp（stale moveToTop）: ${JSON.stringify(startOutput.slice(0, 120))}`)
   // 首帧应完整含输入框三要素（顶边框/输入行/底边框的可辨识片段）。
   assert.ok(startOutput.includes('❯'), 'start() 首帧应含输入行提示符 ❯')
-  assert.ok(startOutput.includes('╭') || startOutput.includes('─'), 'start() 首帧应含顶边框')
-  assert.equal(startOutput.replace(/\x1b\[[\d;]*m/g, '').split('\n').filter(row => /^(?:[─━┄-]{3,}|[─━┄-] .+ [─━┄-]{2,})\s*$/.test(row)).length, 2, 'start has one complete open composer with two writing rules')
+  assertSingleComposer(startOutput)
+})
+
+test('startup chooser keystrokes never leak into a prompt and compact welcome keeps the first line', async t => {
+  const { MockIn: Input } = await import('./_harness.js')
+  const stdin = new Input()
+  const out = new MockOut()
+  const app = new TuiApp({
+    stdout: out as unknown as WriteStream, stdin: stdin as unknown as ReadStream,
+    cols: 80, rows: 24, deferInputUntilStart: true,
+  })
+  t.after(() => app.dispose())
+  app.setWorkspaceWelcome(() => ['✦ 天枢 · model · 自动', '/help'])
+  stdin.dataHandler!('j')
+  assert.equal(app.getInputValue(), '')
+  app.start()
+  assert.match(app.getScrollbackContent(), /天枢.*model/)
+  stdin.dataHandler!('j')
+  assert.equal(app.getInputValue(), 'j')
+})
+
+test('one-line resume notice survives normalization', t => {
+  const app = new TuiApp({
+    stdout: new MockOut() as unknown as WriteStream, stdin: new MockIn() as unknown as ReadStream,
+    cols: 80, rows: 24,
+  })
+  t.after(() => app.dispose())
+  app.setWorkspaceWelcome(() => ['已恢复会话 · 8 条消息'])
+  app.start()
+  assert.match(app.getScrollbackContent(), /已恢复会话/)
 })
 
 test('workspace welcome commits once before startup notices and command results', () => {

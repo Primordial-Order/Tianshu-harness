@@ -45,7 +45,7 @@ describe('screen-reader — 播报活动的「开始」', () => {
   test('等待批准要播报，且按键必须念出来（提示行在读屏档不可见）', () => {
     assert.equal(
       formatEventForScreenReader(ev('approval_required', { toolName: 'bash', input: { command: 'rm -rf build' } })),
-      '等待批准 bash：rm -rf build。按 y 批准，n 拒绝，e 编辑，Ctrl+E 解释风险',
+      '等待批准 bash：rm -rf build。按 y 选择批准，Enter 确认，n 拒绝，v 查看全文，e 编辑，Ctrl+E 解释风险',
     )
   })
 })

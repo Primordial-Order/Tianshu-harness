@@ -17,7 +17,7 @@
  * 聚合键 = `level:kind`。跨级别不合并：「×3」必须真的是同一件事。
  */
 
-import { formatCvmNoticeLine, type CvmInterceptionNotice, type CvmNoticeLevel } from '../agent/cvm-notice.js'
+import { CVM_KIND_LABELS, formatCvmNoticeLine, type CvmInterceptionNotice, type CvmNoticeLevel } from '../agent/cvm-notice.js'
 
 /** 一条准备渲染的行。`count > 1` 表示它是窗口的合并结果。 */
 export interface CvmCoalescedLine {
@@ -32,6 +32,14 @@ export interface CvmCoalescedLine {
  * （doc 的 84 次/4h 是别人会话的样本）。因此它可被 `ui.cvmNoticeWindowMs` 覆盖。
  */
 export const CVM_NOTICE_WINDOW_MS_DEFAULT = 8000
+
+function lineFor(notice: CvmInterceptionNotice, count = 1): string {
+  if (notice.mode === 'shadow' && notice.level === 'intercept') {
+    const rule = notice.ruleId ? '（' + notice.ruleId + '）' : ''
+    return 'CVM 观察' + (count > 1 ? ' ×' + count : '') + ' · ' + CVM_KIND_LABELS[notice.kind] + rule + ' · 未注入'
+  }
+  return count === 1 ? notice.text : formatCvmNoticeLine({ ...notice, count })
+}
 
 interface Window {
   firstAt: number
@@ -52,7 +60,7 @@ export class CvmNoticeCoalescer {
    * @returns 立即渲染的行；`null` = 已被窗口吸收（到期后由 `takeDue` 补合并行）。
    */
   push(notice: CvmInterceptionNotice, now: number): CvmCoalescedLine | null {
-    const key = `${notice.level}:${notice.kind}`
+    const key = `${notice.mode}:${notice.level}:${notice.kind}`
     const w = this.open.get(key)
     if (w && now - w.firstAt < this.windowMs) {
       w.count += 1
@@ -61,7 +69,7 @@ export class CvmNoticeCoalescer {
     // 窗口已过期但宿主还没来 takeDue：先结账（保留计数），再开新窗。
     if (w) this.close(key, w)
     this.open.set(key, { firstAt: now, count: 1, notice })
-    return { text: notice.text, level: notice.level, count: 1 }
+    return { text: lineFor(notice), level: notice.level, count: 1 }
   }
 
   /** 取出所有已到期窗口的合并行。幂等：同一窗口只补发一次。 */
@@ -86,13 +94,7 @@ export class CvmNoticeCoalescer {
     this.due.push({
       level: w.notice.level,
       count: w.count,
-      text: formatCvmNoticeLine({
-        level: w.notice.level,
-        kind: w.notice.kind,
-        ruleId: w.notice.ruleId,
-        mode: w.notice.mode,
-        count: w.count,
-      }),
+      text: lineFor(w.notice, w.count),
     })
   }
 }

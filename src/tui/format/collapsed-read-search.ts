@@ -10,10 +10,12 @@
  *   formatCollapsedGroup（scrollback 渲染）↔ formatCollapsedGroupLive（live 聚合）
  */
 
+import { useAsciiGlyphs } from '../term-caps.js'
 import { color } from '../engine/ansi.js'
 import type { RivetTheme } from '../theme.js'
 import { ambiguousWideEnabled, displayWidth, truncateToDisplayWidth } from '../width.js'
 import { collapsedTitleColumns, formatCollapsedToolDetailLine, formatToolCard } from './tool-card.js'
+import { readSummary } from './read-summary.js'
 import { EXPAND_HINT } from '../truncation-marker.js'
 
 // ── Types ──────────────────────────────────────────────────────
@@ -265,6 +267,11 @@ export function formatCollapsedGroup(input: FormatCollapsedGroupInput): string[]
   const elapsed = Math.max(0, (input.endMs ?? Date.now()) - group.startMs)
   const elapsedStr = elapsed > 1000 ? (elapsed / 1000).toFixed(1) + 's' : elapsed + 'ms'
   const expandHint = input.expandHint ?? EXPAND_HINT
+  const glyph = useAsciiGlyphs() ? '+ ' : '✓ '
+  const read = !expanded && completed.length === group.entries.length && !completed.some(entry => entry.isError)
+    ? readSummary(completed.map(entry => ({ name: entry.toolName, input: entry.input })), input.cwd, collapsedTitleColumns(input.columns, expandHint) - displayWidth(glyph, widthOptions) - 1)
+    : undefined
+  if (read) return [formatCollapsedToolDetailLine(color(glyph, theme.success) + color(read, theme.muted), expandHint, theme, input.columns)]
   const summary = color(buildSummaryText(group, false) + ' · ' + elapsedStr, theme.muted)
   const lines = group.entries.length > 1
     ? [expanded ? fit(summary) : formatCollapsedToolDetailLine(summary, expandHint, theme, input.columns)] : []
@@ -276,7 +283,7 @@ export function formatCollapsedGroup(input: FormatCollapsedGroupInput): string[]
       cwd: input.cwd, content: expanded ? entry.content ?? '' : '',
       rawPath: expanded ? entry.rawPath : undefined, isError: entry.isError,
       columns: !expanded && group.entries.length === 1 ? collapsedTitleColumns(input.columns, expandHint) : input.columns,
-      maxLines: 3, expanded,
+      maxLines: 3, expanded, compact: !expanded,
       expandHint: input.expandHint,
     }, theme)
     if (expanded) lines.push(...card)

@@ -466,6 +466,10 @@ export type ToolErrorClass = 'environment' | 'exec-failure' | 'timeout'
 
 export interface ToolResult {
   read?: import('./read-outcome.js').ReadOutcome
+  readDiagnostics?: import('./read-outcome.js').ReadDiagnostic[]
+  /** Non-terminal-success states that cannot be recovered from isError or output text. */
+  commandState?: 'cancelled' | 'yielded'
+  searchOutcome?: 'empty' | 'incomplete'
   fileStates?: import('./file-state-receipt.js').FileStateReceipt[]
   /** Structured preflight reason; never inferred from source/error text. */
   errorReason?: string

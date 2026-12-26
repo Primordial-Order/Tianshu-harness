@@ -134,8 +134,11 @@ export const HELP_TEXT = `天枢帮助
 界面与其他
 
 /help — Show this help
-/theme [graphite|paper|cobalt|gemini|antigravity|slate|ziwei|tianshu|midnight|pastel|cyberpunk|observatory|starfield|claude] — Switch color theme（未配置时 Cobalt；继承已选主题）
+/theme [auto|tianshu-dark|tianshu-light|…] — 预览并切换主题，s 保存为默认
 /tui [auto|classic|fullscreen] — 查看或切换终端绘制模式（空闲时生效）
+/tui language [zh|en|auto] — 切换首页、连接向导和输入提示语言
+/font [system|sarasa|jetbrains] — 查看中英文样张，保存字体建议
+/font [vscode|iterm2|terminal|windows|wezterm] — 生成宿主配置示例
 /keybindings [standard|legacy] — 查看或切换标准 / 旧版兼容键位
 /stash — 暂存、恢复或交换当前草稿（含附件，本进程内）
 /editor — 外部编辑草稿，返回后不自动发送

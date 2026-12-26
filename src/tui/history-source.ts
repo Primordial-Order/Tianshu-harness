@@ -86,6 +86,13 @@ class TextRedactor {
       // This bounded delay identifies a key/prefix; the value itself never uses a fixed lookbehind.
       if (!final && this.pending.length - at < 256) break
       const rest = this.pending.slice(at, at + 256)
+      const flag = /^--(?:api[_-]?key|authorization|password|passwd|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|private[_-]?key|secret|token)(?=\s)/i.exec(rest)
+      if (flag) {
+        output += flag[0]
+        at += flag[0].length
+        this.expect = 'value'
+        continue
+      }
       const key = /^(?:api[_-]?key|authorization|password|passwd|pwd|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|private[_-]?key|credentials?|secret|token|oauth[\w-]{0,64})["']?/i.exec(rest)
       if (key) {
         output += key[0]

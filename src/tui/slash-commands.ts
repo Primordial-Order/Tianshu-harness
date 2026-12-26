@@ -1457,7 +1457,7 @@ const TUI_SLASH_COMMANDS: readonly TuiSlashCommandDef[] = [
       const cmd = parts[0]!.toLowerCase()
       const nextVerbose = !ctx.verboseRef.current
       ctx.setVerbose(nextVerbose)
-      pushStatic(createLogEntry({ type: 'system', content: nextVerbose ? '详细输出已开启：后续工具卡片完整展开并显示参数。' : '详细输出已关闭：后续工具输出恢复默认折叠，Ctrl+O 可展开。' }))
+      pushStatic(createLogEntry({ type: 'system', content: nextVerbose ? '已开启详细输出。后续工具卡片展开并显示参数。' : '已关闭详细输出。后续工具结果默认折叠，可用 /pager 查看详情。' }))
       setIsStreaming(false)
       return true
     },
@@ -2072,7 +2072,7 @@ const TUI_SLASH_COMMANDS: readonly TuiSlashCommandDef[] = [
       const raw = parts[1]?.toLowerCase()
       // validThemes derives from THEMES + custom registry so theme.ts remains the single source of truth.
       const validThemes: string[] = [
-        ...Object.keys(THEMES),
+        'auto', ...Object.keys(THEMES),
         ...listCustomThemes().map(n => `custom:${n}`),
       ]
       if (!raw || raw === 'list') {

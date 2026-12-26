@@ -1,6 +1,6 @@
-import { CollapsedReadSearchBuffer, isCollapsibleTool, type CollapsedReadSearchEntry, type CollapsedReadSearchGroup } from '../format/collapsed-read-search.js'
+import { CollapsedReadSearchBuffer, entryDisplayName, isCollapsibleTool, type CollapsedReadSearchEntry, type CollapsedReadSearchGroup } from '../format/collapsed-read-search.js'
 import { CollapsedBashBuffer, type CollapsedBashGroup } from '../format/collapsed-bash.js'
-import { PROCESS_TOOL_LIMIT, collapsedProcessToolCount, type CollapsedProcessGroup, type CollapsedProcessSegment } from '../format/collapsed-process.js'
+import { ProcessWindow, type CollapsedProcessGroup, type CollapsedProcessSegment } from '../format/collapsed-process.js'
 import { capToolAccumulator, TOOL_ACCUMULATOR_MAX_BYTES } from './tool-accumulator.js'
 
 export interface PendingToolMeta {
@@ -16,6 +16,7 @@ export interface TruncatedToolInfo {
   isError: boolean
   rawPath?: string
   toolInput?: Record<string, unknown>
+  fact?: import('../format/execution-facts.js').ExecutionFact
 }
 
 export type ToolDetailTarget =
@@ -53,6 +54,19 @@ export class ToolGroupController {
   private openedActiveBashGroupSequence = 0
 
   // ── pendingTools ──
+  /** Update the display copy only. The tool pipeline still validates the edited request. */
+  updateInput(id: string, input: Record<string, unknown>): void {
+    const meta = this.pendingTools.get(id)
+    if (meta) meta.input = input
+    const read = this.getActiveGroup()?.entries.find(entry => entry.id === id)
+    if (read) {
+      read.input = input
+      read.displayName = entryDisplayName(read.toolName, input)
+    }
+    const bash = this.getActiveBashGroup()?.entries.find(entry => entry.id === id)
+    if (bash && typeof input.command === 'string') bash.command = input.command
+  }
+
   setPending(id: string, meta: PendingToolMeta): void {
     this.pendingTools.set(id, meta)
   }
@@ -103,40 +117,55 @@ export class ToolGroupController {
     return ++this.detailSequence
   }
 
-  stageProcessReadGroup(group: CollapsedReadSearchGroup): void {
-    if (!group.entries.some(entry => entry.completed)) return
-    this.processReadGroups.push(group)
-    this.processGroups.push({ kind: 'read-search', group })
-    this.processStartMs = this.processStartMs ? Math.min(this.processStartMs, group.startMs) : group.startMs
-    this.publishProcessDetail()
+  private readonly processWindow = new ProcessWindow()
+
+  private stageEntries<T extends { completed: boolean; content?: string }>(
+    entries: T[], append: (part: T[]) => void,
+  ): CollapsedProcessGroup[] {
+    const ready: CollapsedProcessGroup[] = []
+    let part: T[] = []
+    for (const entry of entries) {
+      // Keep pending siblings for the interrupted-group label. They do not count as results.
+      part.push(entry)
+      if (entry.completed && this.processWindow.append(entry.content)) {
+        append(part)
+        this.publishProcessDetail()
+        ready.push(this.commitProcess()!)
+        part = []
+      }
+    }
+    if (part.some(entry => entry.completed)) {
+      append(part)
+      this.publishProcessDetail()
+    }
+    return ready
   }
 
-  stageProcessBashGroup(group: CollapsedBashGroup): void {
-    if (!group.entries.some(entry => entry.completed)) return
-    this.processBashGroups.push(group)
-    this.processGroups.push({ kind: 'bash', group })
-    this.processStartMs = this.processStartMs ? Math.min(this.processStartMs, group.startMs) : group.startMs
-    this.publishProcessDetail()
+  stageProcessReadGroup(group: CollapsedReadSearchGroup): CollapsedProcessGroup[] {
+    const latest = this.lastCollapsedGroup === group
+    return this.stageEntries(group.entries, entries => {
+      const part = { ...group, entries }
+      if (latest) this.lastCollapsedGroup = part
+      this.processReadGroups.push(part)
+      this.processGroups.push({ kind: 'read-search', group: part })
+      this.processStartMs = this.processStartMs ? Math.min(this.processStartMs, group.startMs) : group.startMs
+    })
+  }
+
+  stageProcessBashGroup(group: CollapsedBashGroup): CollapsedProcessGroup[] {
+    const latest = this.lastCollapsedBashGroup === group
+    return this.stageEntries(group.entries, entries => {
+      const part = { ...group, entries }
+      if (latest) this.lastCollapsedBashGroup = part
+      this.processBashGroups.push(part)
+      this.processGroups.push({ kind: 'bash', group: part })
+      this.processStartMs = this.processStartMs ? Math.min(this.processStartMs, group.startMs) : group.startMs
+    })
   }
 
   /** 只在组变化时建快照。打开详情不会消耗主屏上的预览。 */
   processSnapshot(): CollapsedProcessGroup | null {
     return this.stagedProcess
-  }
-
-  /** 长时间无人交互的连续探索也要分段落盘，限制跨轮保留的结果量。 */
-  processAtLimit(): boolean {
-    if (!this.stagedProcess) return false
-    if (collapsedProcessToolCount(this.stagedProcess) >= PROCESS_TOOL_LIMIT) return true
-    let chars = 0
-    for (const segment of this.processGroups) {
-      for (const entry of segment.group.entries) {
-        if (!entry.completed) continue
-        chars += entry.content?.length ?? 0
-        if (chars >= 256 * 1024) return true
-      }
-    }
-    return false
   }
 
   private publishProcessDetail(): void {
@@ -155,6 +184,7 @@ export class ToolGroupController {
     const process = this.processSnapshot()
     if (!process) return null
     this.stagedProcess = null
+    this.processWindow.reset()
     this.processReadGroups = []
     this.processBashGroups = []
     this.processGroups = []

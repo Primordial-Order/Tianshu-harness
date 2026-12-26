@@ -47,10 +47,9 @@ export interface InputLineDisplayOptions {
   softwareCursor?: boolean
   /** Maximum display rows to return. When exceeded, keep the cursor line visible. */
   maxLines?: number
-  /** Maximum display columns per line. When the cursor line exceeds this width,
-   *  a horizontal viewport centered on the cursor is shown instead of truncating
-   *  from the start (which hides the text the user is actively typing at the end). */
+  /** Maximum display columns, including the prompt and continuation indent. */
   maxWidth?: number
+  overflowHint?: OverflowHint
 }
 
 export type VimMode = 'normal' | 'insert' | 'visual'
@@ -121,7 +120,7 @@ const PASTE_FOLD_MIN_CHARS = 1000
 const PASTE_MARKER_RE = /\[paste #(\d+) \+\d+ lines?\]/g
 
 import { ambiguousWideEnabled, displayWidth } from '../width.js'
-import { inputCaretAt, inputDisplayWidth, inputOffsetAtVisual, inputVisualPosition, inputVisualRows, wrapInputLines, viewportWithCaret } from './input-layout.js'
+import { inputCaretAt, inputDisplayWidth, inputOffsetAtVisual, inputVisualPosition, inputVisualRows, wrapInputLines, viewportWithCaret, type OverflowHint } from './input-layout.js'
 
 /**
  * Grapheme 边界缓存：Intl.Segmenter 对整串分段是 O(n)，而 prevGrapheme/
@@ -238,8 +237,10 @@ export class InputLine {
   private _newlineMode = false
 
   // ── ↑/↓ 导航（对齐 codex）──
-  /** 最近一次渲染的内容宽度（不含 `❯ ` 前缀）；↑/↓ 按同一软换行规则走视觉行。 */
+  /** 最近一次渲染的宽高，鼠标与键盘导航使用同一个视窗。 */
   private _layoutWidth = Infinity
+  private _layoutRows = Infinity
+
   /** 最近召回的历史条目原文；仅当输入框内容与之逐字相同时 ↑/↓ 才继续翻历史。 */
   private _recalled: string | null = null
   /** 连续 ↑/↓ 的目标列（跨短行时保持），其他按键复位。 */
@@ -296,6 +297,11 @@ export class InputLine {
     this._cursor = inputCaretAt(this._value, line, column, width, displayedCursor)
     this._selAnchor = null
     this.onChangeCallback?.(this._value, this._cursor)
+  }
+
+  /** Use the last painted viewport, including any space taken by the side panel. */
+  selectRendered(line: number, column: number, mode: 'start' | 'extend' | 'word' | 'line'): boolean {
+    return this.selectVisible(line, column, this._layoutWidth, this._layoutRows, mode)
   }
 
   placeVisibleCaret(line: number, column: number, width: number, maxLines: number): void {
@@ -386,38 +392,22 @@ export class InputLine {
    *
    * 返回的 caret 是「█ 左侧」在显示行内的位置：line 为返回数组下标，
    * col 为 0-based cell 数（含 `❯ ` 前缀，按 ambiguousAsWide 口径度量，
-   * 与 renderInputRow/rowsForLine 同尺）。调用方把硬件光标搬到该行该列，
+   * 与输入区和 rowsForLine 同尺）。调用方把硬件光标搬到该行该列，
    * 终端 IME 候选窗即锚定在输入框内（自绘 █ 终端不可见）。
    */
   displayLinesWithCaret(options: InputLineDisplayOptions = {}): { lines: string[]; caret: { line: number; col: number } } {
     const ambiguousAsWide = ambiguousWideEnabled()
     const prefixWidth = inputDisplayWidth('❯ ', ambiguousAsWide)
     const softwareCursor = options.softwareCursor ?? false
-    if (options.maxWidth !== undefined) this._layoutWidth = Math.max(1, options.maxWidth - prefixWidth)
+    this._layoutWidth = options.maxWidth ?? Infinity
+    this._layoutRows = options.maxLines ?? Infinity
     if (!this._value) {
       const marker = softwareCursor ? "█" : ""
       return { lines: [`❯ ${marker}${this._placeholder}`], caret: { line: 0, col: prefixWidth } }
     }
-    const before = this._value.slice(0, this._cursor)
-    const cursorLine = before.split('\n').length - 1
-    const cursorCol = before.length - (before.lastIndexOf('\n') + 1)
-    if (options.maxWidth !== undefined) {
-      const wrapped = wrapInputLines(this._value, this._cursor, options.maxWidth, this.selectionRange, softwareCursor)
-      const view = viewportWithCaret(wrapped.lines, wrapped.cursorLine, options.maxLines)
-      return { lines: view.lines, caret: { line: view.caretLine, col: wrapped.cursorCol } }
-    }
-    const lines = this._value.split('\n').map((line, i) => {
-      const isCursorLine = i === cursorLine
-      const prefix = isCursorLine ? '❯ ' : '  '
-      if (!isCursorLine || !softwareCursor) return `${prefix}${line}`
-      const beforeCursor = line.slice(0, cursorCol)
-      const afterCursor = `█${line.slice(cursorCol)}`
-      return `${prefix}${beforeCursor}${afterCursor}`
-    })
-    const view = viewportWithCaret(lines, cursorLine, options.maxLines)
-    const beforeCursorText = before.slice(before.lastIndexOf('\n') + 1)
-    const col = prefixWidth + inputDisplayWidth(beforeCursorText, ambiguousAsWide)
-    return { lines: view.lines, caret: { line: view.caretLine, col } }
+    const wrapped = wrapInputLines(this._value, this._cursor, this._layoutWidth, this.selectionRange, softwareCursor)
+    const view = viewportWithCaret(wrapped.lines, wrapped.cursorLine, options.maxLines, options.overflowHint)
+    return { lines: view.lines, caret: { line: view.caretLine, col: wrapped.cursorCol } }
   }
 
   /** 设置值（外部更新用）。覆盖式写入（粘贴/补全/审批填充等）记为独立 undo 单元。 */
@@ -1030,7 +1020,8 @@ export class InputLine {
       const ev = dir < 0 ? this.historyPrev() : this.historyNext()
       if (ev) return ev
     }
-    const rows = inputVisualRows(this._value, this._layoutWidth)
+    const prefix = inputDisplayWidth('❯ ', ambiguousWideEnabled())
+    const rows = inputVisualRows(this._value, Math.max(1, this._layoutWidth - prefix))
     const pos = inputVisualPosition(rows, this._cursor)
     const target = pos.row + dir
     let next: number

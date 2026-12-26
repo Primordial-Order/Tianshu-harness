@@ -161,12 +161,12 @@ test('long exploration commits bounded groups and does not duplicate them at the
     await tick(0)
   }
   const partial = plain(app.getScrollbackContent())
-  assert.match(partial, /16 工具 · 阅读 16/)
+  assert.match(partial, /已读 16 个文件.*file-1\.ts/)
   assert.ok(!partial.includes('file-17.ts'))
   app.callbacks.onTurnComplete({}, 18, true)
   await tick()
   const final = plain(app.getScrollbackContent())
-  assert.equal(occurrences(final, '16 工具'), 1)
+  assert.equal(occurrences(final, '已读 16 个文件'), 1)
   assert.equal(occurrences(final, 'file-17.ts'), 1)
 })
 

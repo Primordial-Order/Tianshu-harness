@@ -10,6 +10,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import stringWidth from 'string-width'
 import { renderSettings } from '../settings.js'
+import { WELCOME_STYLES } from '../../welcome-styles.js'
 import { getTheme } from '../../theme.js'
 import type { SettingsView } from '../../settings-flow.js'
 
@@ -110,6 +111,34 @@ describe('renderSettings — 网格钳制', () => {
     assertGrid(lines, 100, 20)
     assert.ok(lines.some(l => stripAnsi(l).includes('full — 47 个全集')))
     assert.match(lines.map(stripAnsi).join('\n'), /确认/)
+  })
+
+  it('欢迎页选择在常规与窄屏内保留焦点、预览和确认提示，缩小时整组隐藏预览', () => {
+    const context = { modelName: 'demo-model', cwd: '~/orbit', approvalMode: 'manual' }
+    for (const [w, h] of [[120, 30], [80, 24], [52, 22], [42, 20], [40, 18], [35, 11]] as const) {
+      for (const [index, style] of WELCOME_STYLES.entries()) {
+        const view = baseView({
+          mode: 'picker', focus: 'fields',
+          fields: [{ id: 'frontend.welcome', label: '欢迎页', value: '紧凑', kind: 'enum', effect: 'next-startup', dirty: false }],
+          picker: { label: '欢迎页', options: [...WELCOME_STYLES], index, homeLanguage: 'zh' },
+        })
+        const lines = renderSettings(view, w, h, theme, context)
+        assertGrid(lines, w, h)
+        const raw = lines.map(stripAnsi).join('\n')
+        assert.ok(raw.includes('> ' + style.label), raw)
+        assert.match(raw, /Enter.*Esc/s)
+        if (w === 40 && style.id === 'pilot') {
+          assert.match(raw, />_/, 'show the highlighted pilot, not an unrelated fallback')
+        }
+        if (w >= 52 && h >= 22) {
+          assert.match(raw, /预览/)
+          assert.match(raw, /demo-model/)
+          assert.match(raw, /监督/)
+          assert.match(raw, /~\/orbit/)
+        } else if (w < 36) assert.doesNotMatch(raw, /demo-model/)
+        assert.doesNotMatch(renderSettings(view, w, h, theme).map(stripAnsi).join(''), /demo-model|█|★/)
+      }
+    }
   })
 
   it('editor 模式渲染输入缓冲，超长内容截断而不破框', () => {

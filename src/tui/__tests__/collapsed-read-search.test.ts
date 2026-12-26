@@ -148,7 +148,9 @@ describe('entryDisplayName', () => {
     buffer.pushUse('multi-read', 'read_file', { file_paths: ['src/甲.ts', 'src/乙.ts'] })
     buffer.attachResult('multi-read', '读取完成', false)
     const lines = formatCollapsedGroup({ group: buffer.flush()!, theme, columns: 80 })
-    assert.ok(lines[0]!.includes('src/甲.ts, src/乙.ts'))
+    assert.equal(lines.length, 1)
+    assert.ok(lines[0]!.includes('已读 2 个文件'))
+    assert.ok(lines[0]!.includes('src/甲.ts、src/乙.ts'))
     assert.ok(!lines[0]!.includes('?'))
   })
   it('extracts pattern and path for grep', () => {

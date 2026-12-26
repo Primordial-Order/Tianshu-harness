@@ -43,6 +43,7 @@ test('命中签名 + 用户刚在操作 → 让出（不执行），文案给出
   })
   assert.ok(result, '用户活跃时必须让出')
   assert.equal(result!.isError, true)
+  assert.equal(result!.commandState, 'yielded')
   assert.match(result!.content, /让出/)
   assert.match(result!.content, /computer_use/, '文案要指向正路：GUI 自动化走 computer_use')
   assert.match(result!.content, /重试|稍后/, '要让用户知道怎么继续')

@@ -138,14 +138,14 @@ test('unread：终态未查看标记，openWorkerDetail 后清除', () => {
   ;(app.callbacks as any).onDelegationActivity({ workOrderId: 'wo_1', parentToolId: 'd1', status: 'completed', progressLine: 'done' })
 
   const before = app.getTasksData('all')
-  const w1 = before.groups[0]!.workers.find(w => w.workerId === 'wo_1')!
-  const w2 = before.groups[0]!.workers.find(w => w.workerId === 'wo_2')!
+  const w1 = before.groups.flatMap(group => group.workers).find(w => w.workerId === 'wo_1')!
+  const w2 = before.groups.flatMap(group => group.workers).find(w => w.workerId === 'wo_2')!
   assert.equal(w1.unread, true, '终态未查看 → unread')
   assert.equal(w2.unread, false, '运行中不标 unread')
 
   app.openWorkerDetail('wo_1')
   const after = app.getTasksData('all')
-  assert.equal(after.groups[0]!.workers.find(w => w.workerId === 'wo_1')!.unread, false)
+  assert.equal(after.groups.flatMap(group => group.workers).find(w => w.workerId === 'wo_1')!.unread, false)
 })
 
 test('worker 终态转变 → 主区完成通知行（含计数与耗时）', () => {

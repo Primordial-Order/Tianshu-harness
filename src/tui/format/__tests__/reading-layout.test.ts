@@ -9,6 +9,17 @@ import { getTheme } from '../../theme.js'
 const theme = getTheme()
 const markdown = (text: string, columns = 120) => formatMarkdown({ text, columns }, theme).map(plain)
 
+test('中文标点跟随相邻文字，样张和着色正文都不留下孤立的句号', () => {
+  for (const preserveWhitespace of [true, false]) {
+    for (const text of ['中文测试。', '天枢显示「首页」预览', '下面是「首页」', '请检查竖线是否对齐。', '中文测\x1b[36m试\x1b[0m。下一行']) {
+      const rows = wrapReadingText(text, 8, '', { preserveWhitespace }).map(plain)
+      assert.equal(rows.join(''), plain(text))
+      assert.ok(rows.every(row => displayWidth(row) <= 8 && !/^[。，」]|「$/.test(row)), JSON.stringify(rows))
+    }
+  }
+  assert.deepEqual(wrapReadingText('测试。', 2), ['测', '试', '。'], '无法同时容纳两字时仍能前进')
+})
+
 test('120 列正文使用窗口宽度，路径不再提前在 80 列切开', () => {
   const text = '另有 ' + '甲'.repeat(30) + ' desktop/surfaces/ThreadView.tsx 等在对应主题内。'
   const rows = markdown(text)

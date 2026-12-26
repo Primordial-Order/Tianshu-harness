@@ -101,7 +101,14 @@ test('#A shadow 下渲染出的文案不得含「已注入 / 已阻止」', () =
   }
   const notice = buildCvmNotice(decision, 'shadow', 12)!
   app.callbacks.onCvmInterception?.(notice)
+  assert.doesNotMatch(scrollback(app), /验证债务|CVM 拦截/)
+  app.cvmNoticeGate = 'all'
+  app.callbacks.onCvmInterception?.(notice)
   const text = scrollback(app)
+  assert.match(text, /CVM 观察/)
+  assert.doesNotMatch(text, /CVM 拦截/)
+  app.callbacks.onCvmInterception?.(activeIntercept)
+  assert.match(scrollback(app), /CVM 拦截.*已注入纠偏/)
   assert.ok(!text.includes('已注入'), `shadow 不得说已注入：${text.slice(0, 300)}`)
   assert.ok(!text.includes('已阻止'), `shadow 不得说已阻止：${text.slice(0, 300)}`)
   assert.ok(text.includes('未注入'), `shadow 应显式说明：${text.slice(0, 300)}`)

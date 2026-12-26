@@ -1,17 +1,7 @@
-/**
- * T9 输入框贴底测试（问题2 回归）：
- *
- * 契约：输入框（topBorder + inputLines + botBorder）必须是 live region 渲染帧
- * 的**最后一行**——滚动到底时输入框极限位置在界面最下方（Claude Code 风格）。
- * 状态行（metrics + 权限模式）、slash 提示、文件补全等辅助行全部在输入框上方。
- *
- * RED 基线：修复前输入框 botBorder 之后仍渲染状态行（`test ⚡- 0s ... ⏵ auto-safe`）。
- */
-
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { makeApp } from './_harness.js'
-import { captureLiveFrame, type CapturedLiveFrame } from './_capture-frame.js'
+import { captureLiveFrame, composerRule, type CapturedLiveFrame } from './_capture-frame.js'
 
 const tick = () => new Promise(r => setTimeout(r, 20))
 
@@ -20,8 +10,9 @@ function lastFrameLines(frame: CapturedLiveFrame): string[] {
   return frame.lines().filter(line => line.trim() !== '')
 }
 
-test('输入框（botBorder）应为渲染帧最后一行：其后无状态行/提示行', async () => {
+test('完整指标模式下下分隔线后只允许快捷键提示栏', async () => {
   const { app, stdin } = makeApp({ rows: 24 })
+  app.glanceDensity = 'full'
   const frame = captureLiveFrame(app)
   app.onSubmit(() => {})
 
@@ -31,9 +22,8 @@ test('输入框（botBorder）应为渲染帧最后一行：其后无状态行/�
   await tick()
 
   const lines = lastFrameLines(frame)
-  // 输入框底边框（thick/dots 主题用 ╰，thin 用 └）
-  const botIdx = lines.map(l => /^[─━┄-]+$/.test(l)).lastIndexOf(true)
-  assert.ok(botIdx >= 0, `应能找到输入框 botBorder，帧行: ${lines.join(' | ')}`)
+  const botIdx = lines.map(l => composerRule.test(l)).lastIndexOf(true)
+  assert.ok(botIdx >= 0, `应能找到输入区下分隔线，帧行: ${lines.join(' | ')}`)
   const afterBot = lines.slice(botIdx + 1)
   // 2026-09-09 v3.16.1 起输入框下方允许 prompt footer 键位提示行
   // （prompt-footer.ts，对齐公开仓）；状态行/metrics 仍必须在输入框上方。
@@ -44,8 +34,9 @@ test('输入框（botBorder）应为渲染帧最后一行：其后无状态行/�
   )
 })
 
-test('状态行（metrics/权限模式）位于输入框上方', async () => {
+test('完整指标模式下状态行（metrics/权限模式）位于输入框上方', async () => {
   const { app, stdin } = makeApp({ rows: 24 })
+  app.glanceDensity = 'full'
   const frame = captureLiveFrame(app)
   app.onSubmit(() => {})
 
@@ -54,7 +45,7 @@ test('状态行（metrics/权限模式）位于输入框上方', async () => {
   await tick()
 
   const lines = lastFrameLines(frame)
-  const botIdx = lines.map(l => /^[─━┄-]+$/.test(l)).lastIndexOf(true)
+  const botIdx = lines.map(l => composerRule.test(l)).lastIndexOf(true)
   assert.ok(botIdx >= 0)
   // 状态行特征：权限模式（auto-safe / plan / ask）在输入框上方
   const permIdx = lines.findIndex(l => l.includes('自动') || l.includes('监督') || l.includes('全自动') || l.includes('plan') || l.includes('ask'))

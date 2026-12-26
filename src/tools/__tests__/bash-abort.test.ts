@@ -59,6 +59,7 @@ test('abort 时 bash 立即 settle（不等命令自然结束）', async () => {
   assert.ok(settleMs < 5_000, `abort 后应在 5s 内 settle，实际 ${settleMs}ms`)
   assert.ok(Date.now() - start < 15_000, `全程应远小于自然结束 30s，实际 ${Date.now() - start}ms`)
   assert.equal((result as { isError?: boolean }).isError, false, 'abort 是用户行为，非失败')
+  assert.equal(result.commandState, 'cancelled')
   rmSync(cwd, { recursive: true, force: true })
 })
 
@@ -96,6 +97,7 @@ test('abort 落在子进程已 spawn 之后：进程树被杀，后续 touch 不
   ctrl.abort()
   const result = await p
   assert.equal((result as { isError?: boolean }).isError, false, 'abort 是用户行为，非失败')
+  assert.equal(result.commandState, 'cancelled')
   // 等过原本的 touch 时刻，确认进程树确实被杀
   await sleepMs(3200)
   assert.equal(existsSync(marker), false, '已 spawn 的子进程应被 abort 杀掉，marker 不应存在')

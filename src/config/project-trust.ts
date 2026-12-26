@@ -139,14 +139,27 @@ const SURFACE_NOTICE: Record<UntrustedProjectSurface, string> = {
   capsules: '项目胶囊目录（docs/seed-capsule-*.md）',
 }
 
+export type ProjectSkip = 'hooks' | 'project-instructions' | 'project-state' | UntrustedProjectSurface
+type SkipListener = (kind: ProjectSkip, projectDir: string) => boolean
+const skipListeners = new Set<SkipListener>()
+
+/** A TUI may combine its own notices. Foreign workspaces and safety settings keep the full warning. */
+export function onProjectSkip(listener: SkipListener): () => void {
+  skipListeners.add(listener)
+  return () => { skipListeners.delete(listener) }
+}
+
 export function notifyUntrustedOnce(
-  kind: 'hooks' | 'config' | 'project-instructions' | 'project-state' | UntrustedProjectSurface,
+  kind: ProjectSkip | 'config',
   projectDir: string,
   strippedKeys?: string[],
 ): void {
   const key = `${kind}:${projectDir}`
   if (noticed.has(key)) return
   noticed.add(key)
+  if (kind !== 'config') {
+    for (const listener of skipListeners) if (listener(kind, projectDir)) return
+  }
   const how = `TUI 执行 /trust 授信（或启动加 --trust / 设 RIVET_TRUST_PROJECT=1）`
   const keyList = strippedKeys && strippedKeys.length > 0
     ? strippedKeys.join('/')

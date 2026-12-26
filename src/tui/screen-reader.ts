@@ -17,6 +17,7 @@
  * readers pronounce decoration.
  */
 
+import { historyText } from './ui-history.js'
 import type { SessionEvent } from '../server/protocol.js'
 
 /** Argument worth naming out loud, in the order we'd want to hear it. */
@@ -30,7 +31,7 @@ function primaryArg(input: unknown): string | null {
   for (const key of PRIMARY_ARG_KEYS) {
     const value = record[key]
     if (typeof value === 'string' && value.trim()) {
-      const flat = value.replace(/\s+/g, ' ').trim()
+      const flat = historyText(value).replace(/\s+/g, ' ').trim()
       return flat.length > MAX_ARG_CHARS ? `${flat.slice(0, MAX_ARG_CHARS)}…` : flat
     }
   }
@@ -44,7 +45,10 @@ function primaryArg(input: unknown): string | null {
  * results (the tool card commits them), and every event whose only consumer is
  * a visual panel.
  */
-export function formatEventForScreenReader(event: SessionEvent): string | null {
+export function formatEventForScreenReader(event: SessionEvent, source: 'standalone' | 'tui' = 'standalone'): string | null {
+  // Focused approval, error and end-of-turn output already reach readers through the TUI.
+  // Re-announcing them from the event tap can describe a different outcome.
+  if (source === 'tui' && event.type !== 'tool_use') return null
   switch (event.type) {
     case 'tool_use': {
       const name = typeof event.data.name === 'string' ? event.data.name : '未知工具'
@@ -56,7 +60,7 @@ export function formatEventForScreenReader(event: SessionEvent): string | null {
       const arg = primaryArg(event.data.input)
       // 按键必须念出来——审批提示行在动态段里，读屏档下用户看不到 y/n/e 提示。
       const what = arg ? `等待批准 ${name}：${arg}` : `等待批准 ${name}`
-      return `${what}。按 y 批准，n 拒绝，e 编辑，Ctrl+E 解释风险`
+      return `${what}。按 y 选择批准，Enter 确认，n 拒绝，v 查看全文，e 编辑，Ctrl+E 解释风险`
     }
     case 'turn_complete':
       // Intermediate turns are just tool round-trips; only the final one is a

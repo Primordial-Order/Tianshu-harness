@@ -13,8 +13,10 @@ export function budgetInputChrome<T extends { caretCol?: number; inputLine?: num
   const kept = new Set([mode, caret])
   const nearby = lines.map((_, i) => i).sort((a, b) => Math.abs(a - caret) - Math.abs(b - caret))
   for (const i of nearby) if (lines[i]!.inputLine !== undefined && kept.size < budget) kept.add(i)
-  const borders = [caret - 1, caret + 1].filter(i => i >= 0 && i < lines.length && lines[i]!.region === 'composer')
-  if (borders.length === 2 && budget - kept.size >= 2) for (const i of borders) kept.add(i)
+  // Draw rules as a pair. Under pressure, keep the draft and the mode before either rule.
+  const borders = lines.flatMap((line, i) =>
+    line.region === 'composer' && line.inputLine === undefined && i !== caret ? [i] : [])
+  if (kept.size + borders.length <= budget) for (const i of borders) kept.add(i)
   for (let i = lines.length - 1; i >= 0 && kept.size < budget; i--) if (lines[i]!.region !== 'composer') kept.add(i)
   return [...kept].sort((a, b) => a - b).map(i => lines[i]!)
 }
@@ -220,7 +222,12 @@ export function wrapInputLines(value: string, cursor: number, maxWidth: number, 
   return { lines: visual.map(line => line.text), cursorLine, cursorCol }
 }
 
-export function viewportWithCaret(lines: string[], cursorLine: number, maxLines?: number): { lines: string[]; caretLine: number } {
+export type OverflowHint = (count: number, side: 'above' | 'below') => string
+
+export function viewportWithCaret(
+  lines: string[], cursorLine: number, maxLines?: number,
+  hint: OverflowHint = (count, side) => `… ${count} lines ${side}`,
+): { lines: string[]; caretLine: number } {
   if (maxLines === undefined || lines.length <= maxLines) {
     return { lines, caretLine: Math.min(Math.max(cursorLine, 0), lines.length - 1) }
   }
@@ -229,8 +236,8 @@ export function viewportWithCaret(lines: string[], cursorLine: number, maxLines?
   if (max === 1) return { lines: [lines[cursor]!], caretLine: 0 }
   if (max === 2) {
     return cursor < lines.length - 1
-      ? { lines: [lines[cursor]!, `… ${lines.length - cursor - 1} lines below`], caretLine: 0 }
-      : { lines: [`… ${cursor} lines above`, lines[cursor]!], caretLine: 1 }
+      ? { lines: [lines[cursor]!, hint(lines.length - cursor - 1, 'below')], caretLine: 0 }
+      : { lines: [hint(cursor, 'above'), lines[cursor]!], caretLine: 1 }
   }
 
   const hasAbove = cursor > 0
@@ -246,9 +253,9 @@ export function viewportWithCaret(lines: string[], cursorLine: number, maxLines?
 
   return {
     lines: [
-      ...(hasAbove ? [`… ${start} lines above`] : []),
+      ...(hasAbove ? [hint(start, 'above')] : []),
       ...visible,
-      ...(hasBelow ? [`… ${lines.length - (start + contentSlots)} lines below`] : []),
+      ...(hasBelow ? [hint(lines.length - (start + contentSlots), 'below')] : []),
     ],
     caretLine: (hasAbove ? 1 : 0) + (cursor - start),
   }

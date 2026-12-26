@@ -212,6 +212,11 @@ export function rgbToXterm256(r: number, g: number, b: number): number {
 }
 
 /** 当前是否应量化到 256 色（chalk 检测到 256 色但非 truecolor 终端）。 */
+// In the interactive CLI respect an explicit monochrome request at the
+// emitter. Cursor movement, emphasis and selection remain functional.
+let monochrome = false
+export function setMonochrome(enabled: boolean): void { monochrome = enabled }
+
 function use256(): boolean {
   return chalk.level === 2
 }
@@ -237,12 +242,13 @@ function rgbToAnsi16(rgb: readonly number[]): number {
  * 命名色发基础 16 色码。无法解析时返回 ''（无着色）。
  */
 export function fg(colorValue: string): string {
+  if (monochrome) return ''
   const rgb = hexToRgb(colorValue)
   if (!rgb) {
     const code = NAMED_FG_CODES[colorValue]
     return code === undefined ? '' : `\x1B[${code}m`
   }
-  if (isCapturedPty()) return `\x1B[${rgbToAnsi16(rgb)}m`
+  if (isCapturedPty() || chalk.level === 1) return `\x1B[${rgbToAnsi16(rgb)}m`
   if (use256()) return `\x1B[38;5;${rgbToXterm256(rgb[0], rgb[1], rgb[2])}m`
   return `\x1B[38;2;${rgb[0]};${rgb[1]};${rgb[2]}m`
 }
@@ -252,12 +258,13 @@ export function fg(colorValue: string): string {
  * 降级规则同 fg()。
  */
 export function bg(colorValue: string): string {
+  if (monochrome) return ''
   const rgb = hexToRgb(colorValue)
   if (!rgb) {
     const code = NAMED_FG_CODES[colorValue]
     return code === undefined ? '' : `\x1B[${code + 10}m`
   }
-  if (isCapturedPty()) return `\x1B[${rgbToAnsi16(rgb) + 10}m`
+  if (isCapturedPty() || chalk.level === 1) return `\x1B[${rgbToAnsi16(rgb) + 10}m`
   if (use256()) return `\x1B[48;5;${rgbToXterm256(rgb[0], rgb[1], rgb[2])}m`
   return `\x1B[48;2;${rgb[0]};${rgb[1]};${rgb[2]}m`
 }

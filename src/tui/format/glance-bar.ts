@@ -24,7 +24,7 @@ export function shortenCwd(cwd: string): string {
   return cwd
 }
 import { displayWidth, truncateToDisplayWidth } from '../width.js'
-import { getActiveThemeName, type RivetTheme } from '../theme.js'
+import { getActiveThemeName, usesTianshuPalette, type RivetTheme } from '../theme.js'
 import type { CacheStatus } from '../status-types.js'
 import { HANDOFF_NUDGE_RATIO } from '../handoff.js'
 
@@ -33,7 +33,7 @@ export function resolveStarDomainAccent(domainName: string | undefined, theme: R
   // 单色克制：claude/antigravity/cobalt/graphite/dawn 主题下输入框边框收敛为统一 accent，
   // 不再按星域变色（避免默认星域的 secondary/warning 在 dawn 下变成金色）。
   const active = getActiveThemeName()
-  if (active === 'claude' || active === 'antigravity' || active === 'cobalt' || active === 'graphite' || active === 'dawn') return theme.primary
+  if (usesTianshuPalette() || active === 'claude' || active === 'antigravity' || active === 'cobalt' || active === 'graphite' || active === 'dawn') return theme.primary
   if (!domainName) return theme.muted
   for (const [id, domain] of Object.entries(STAR_DOMAINS)) {
     if (domain.name === domainName || id === domainName) {
@@ -124,6 +124,8 @@ export function formatCvmBadge(count: number, theme: RivetTheme): string {
 }
 
 export interface GlanceBarInput {
+  home?: boolean
+  lang?: 'zh' | 'en'
   /** 终端宽度 */
   width: number
   /** 当前星域标识 */
@@ -205,8 +207,16 @@ export interface GlanceBarInput {
 
 export function formatGlanceLeft(input: GlanceBarInput, theme: RivetTheme): string {
   const narrow = input.narrow ?? input.width < 60
-  const domainGlyph = input.domainGlyph ?? ''
-  const domainLabel = input.domainName ?? '天枢'
+  const domainGlyph = input.home ? '' : input.domainGlyph ?? ''
+  const isDefault = !input.domainName || input.domainName === '天枢'
+  if (input.home && isDefault && !input.zenBadge && !input.workerBadge) {
+    return input.branch && !narrow ? color(`git · ${input.branch}`, theme.muted) : ''
+  }
+  let domainLabel = input.domainName ?? '天枢'
+  if (input.lang === 'en') {
+    const builtin = Object.values(STAR_DOMAINS).find(domain => domain.name === domainLabel || domain.id === domainLabel)
+    if (builtin) domainLabel = builtin.id[0]!.toUpperCase() + builtin.id.slice(1)
+  }
   // 分支带 git 符号——视觉上更醒目，是开发高频关注的信息，用 secondary 中亮色
   // （比此前的 dim 灰更突出，与星域 primary 形成层次）。
   const branchPart = !narrow && input.branch ? ` ${input.branch}` : ''

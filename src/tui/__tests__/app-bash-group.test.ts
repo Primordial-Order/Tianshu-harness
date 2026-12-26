@@ -122,7 +122,7 @@ test('read 与 bash 交替时合并为统一执行过程，详情保留全部结
   const text = scrollbackPlain(app)
   assert.match(text, /执行过程 · 3 工具 · 阅读 1 · 命令 2/, 'alternating families share one process summary')
   assert.equal(text.split('执行过程 ·').length - 1, 1, 'only one process summary is committed')
-  assert.ok(!/Run\s+pwd · 完成/.test(text), 'individual group titles are folded into the process summary')
+  assert.ok(!/[✓+] Run\s+pwd/.test(text), 'individual group titles are folded into the process summary')
 
   ;(app as any).expandLastTruncatedTool()
   const detail = stripAnsi((app as any).detailPager?.content ?? '')
@@ -142,7 +142,7 @@ test('turnComplete 时 flush 残余 bash 折叠组', () => {
   app.callbacks.onTurnComplete({ input_tokens: 100, output_tokens: 50 }, 1, true)
 
   const text = scrollbackPlain(app)
-  assert.match(text, /Run\s+pwd · 完成/, 'command should be flushed on turnComplete')
+  assert.match(text, /[✓+] Run\s+pwd/, 'command should be flushed on turnComplete')
   assert.ok(!text.includes('/home/user'), 'default scrollback keeps only the successful command title')
 })
 

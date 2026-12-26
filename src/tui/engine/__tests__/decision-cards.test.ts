@@ -65,6 +65,7 @@ for (const renderer of ['classic', 'fullscreen'] as const) {
       app.openAskUserQuestionPanel({ ...questions, requestId: 'q2' })
       assert.equal(item.editor.value, '自定义')
       const pending = app.callbacks.onApprovalRequired!('permission', 'bash', { command: 'echo test' })
+      stdin.dataHandler!('\t')
       stdin.dataHandler!('n'); await pending
       assert.equal(item.editor.value, '自定义')
       assert.equal(app.decisions.editing, true)

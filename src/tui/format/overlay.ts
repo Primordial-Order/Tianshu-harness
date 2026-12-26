@@ -14,8 +14,10 @@
 import { displayWidth, ambiguousWideEnabled, hardWrapToDisplayWidth, truncateToDisplayWidth } from '../width.js'
 import { color } from '../engine/ansi.js'
 import { createMenuLines, type OverlayMenuLines } from '../engine/overlay-engine.js'
-import { resolveThemeEntry, type RivetTheme } from '../theme.js'
+import { themePreview, type RivetTheme } from '../theme.js'
 import { numberedChoice } from './panel-layout.js'
+import { connectHints, connectInput, wrapConnectCopy } from './connect-controls.js'
+import { renderProviderPicker } from './connect-provider.js'
 import { renderThemePreview } from './theme-preview.js'
 import { formatElapsed } from '../tool-elapsed.js'
 import { formatTokenCount } from './spinner-status.js'
@@ -66,12 +68,11 @@ function hintRows(pairs: [key: string, action: string][], width: number, theme: 
   return frameHintRows(pairs, width, theme)
 }
 
-export function renderTabBar(activeTab: 'domain' | 'model' | 'theme', width: number, theme: RivetTheme): string {
-  if (width < 32) return formatTitleLeft(activeTab === 'domain' ? '星域' : activeTab === 'model' ? '模型' : '主题', width, theme)
-  const tabDomain = activeTab === 'domain' ? color('星域', theme.primary, { bold: true }) : color('星域', theme.dim)
-  const tabModel = activeTab === 'model' ? color('模型', theme.primary, { bold: true }) : color('模型', theme.dim)
-  const tabTheme = activeTab === 'theme' ? color('主题', theme.primary, { bold: true }) : color('主题', theme.dim)
-
+export function renderTabBar(activeTab: 'domain' | 'model' | 'theme', width: number, theme: RivetTheme, lang: 'zh' | 'en' = 'zh'): string {
+  const names = lang === 'en' ? { domain: 'Domain', model: 'Model', theme: 'Theme' } : { domain: '星域', model: '模型', theme: '主题' }
+  if (width < 32) return formatTitleLeft(names[activeTab], width, theme)
+  const tab = (key: keyof typeof names) => key === activeTab ? color(names[key], theme.primary, { bold: true }) : color(names[key], theme.dim)
+  const tabDomain = tab('domain'), tabModel = tab('model'), tabTheme = tab('theme')
   const separator = color('   ', theme.dim)
   const tabs = `${tabDomain}${separator}${tabModel}${separator}${tabTheme}`
   const left = Math.max(0, Math.floor((width - frameInset(width) * 2 - stringWidth(tabs)) / 2))
@@ -660,12 +661,14 @@ export interface ModelPickerData {
 
 export interface ThemePickerEntry {
   name: string
+  label?: string
   current: boolean
   isDefault: boolean
   description: string
 }
 
 export interface ThemePickerData {
+  lang?: 'zh' | 'en'
   entries: ThemePickerEntry[]
   selectedIndex: number
 }
@@ -949,7 +952,7 @@ export function renderTasks(
     const index = selectable.findIndex(item => item.bodyIndex <= start + i && start + i < item.bodyEnd)
     const item = selectable[index]
     if (item) {
-      lines.menuRows.set(lines.length + 1, { index, workerId: item.row.workerId })
+      lines.menuRows.set(lines.length + 1, { index, workerId: item.row.workerId, owner: item.row.owner })
     }
     lines.push(padLine(visible[i]!, width, theme))
   }
@@ -1012,26 +1015,66 @@ export function renderModelPicker(data: ModelPickerData, width: number, height: 
 // ── Theme Picker ───────────────────────────────────────────────
 
 export function renderThemePicker(data: ThemePickerData, width: number, height: number, theme: RivetTheme): OverlayMenuLines {
-  const lines = createMenuLines()
-  lines.push(formatBorder(width, theme, 'subtle'), renderTabBar('theme', width, theme))
-  const footer = hintRows([['←/→', '切换'], ['↑↓', '选择'], ['Enter', '本会话'], ['s', '设为默认'], ['Esc', '取消']], width, theme)
-  const roomy = height >= Math.max(18, footer.length + 16)
-  if (roomy) lines.push(padLine('', width, theme), padLine(color('选择终端外观', theme.secondary, { bold: true }), width, theme), padLine(color('Enter 仅应用本会话；s 保存为用户默认。', theme.muted), width, theme), padLine('', width, theme))
-  const previewRows = roomy ? 8 : 0
-  const listRows = Math.max(1, height - lines.length - footer.length - previewRows - 2)
+  const lines = createMenuLines(), en = data.lang === 'en'
+  if (height <= 0 || width <= 0) return lines
+  const footer = hintRows(en
+    ? [['←/→', 'Tab'], ['↑↓', 'Select'], ['Enter', 'Apply'], ['s', 'Save'], ['Esc', 'Cancel']]
+    : [['←/→', '切换'], ['↑↓', '选择'], ['Enter', '本会话'], ['s', '设为默认'], ['Esc', '取消']], width, theme)
   const sel = Math.max(0, Math.min(data.selectedIndex, data.entries.length - 1))
-  const start = followListWindow(sel, data.entries.length, listRows)
-  for (let i = start; i < Math.min(data.entries.length, start + listRows); i++) {
-    const entry = data.entries[i]!
-    const label = `${entry.name}${entry.current ? ' ✓' : ''}${entry.isDefault ? ' ★ 默认' : ''}`
-    lines.menuRows.set(lines.length + 1, { index: i })
-    lines.push(padLine(numberedChoice(label, i, i === sel, theme), width, theme))
+  const current = data.entries[sel]
+  if (height <= footer.length) {
+    if (current && height > 1) lines.push(padLine(current.label ?? current.name, width, theme))
+    lines.push(padLine('Enter / Esc', width, theme))
+    return lines
   }
-  const current = data.entries[sel], palette = current && resolveThemeEntry(current.name)
-  if (roomy && palette) {
-    lines.push(padLine('', width, theme), padLine(color(current.description, theme.muted), width, theme))
-    const previewTheme = current.name.endsWith('-ansi') ? palette.fallback : palette.truecolor
-    lines.push(...renderThemePreview(previewTheme, Math.max(1, width - frameInset(width) * 2), previewRows - 1, palette.background).map(row => padLine(row, width, theme)))
+  const sample = current && themePreview(current.name)
+  const roomy = height >= 14 && width >= 38
+  if (roomy) lines.push(formatBorder(width, theme, 'subtle'))
+  if (height > footer.length + 1) lines.push(renderTabBar('theme', width, theme, data.lang))
+  if (roomy) {
+    const title = en ? 'Terminal theme' : '终端主题'
+    lines.push(padLine(color(title, theme.assistantColor, { bold: true })
+      + color(`   ${sel + 1} / ${data.entries.length}`, theme.muted), width, theme))
+  }
+  const available = height - lines.length - footer.length
+  const room = Math.max(1, width - frameInset(width) * 2)
+  const side = !!sample && room >= 90 && available >= 10
+  const gutter = side ? Math.min(46, Math.max(38, Math.floor(room * 0.4))) : 0
+  const previewRows = !sample || room < 27 ? 0
+    : side || available >= 15 ? 7 : available >= 10 ? 5 : available >= 8 ? 3 : 0
+  const listRows = Math.max(1, available - (previewRows && !side ? previewRows + 2 : 0))
+  const start = followListWindow(sel, data.entries.length, listRows)
+  const count = Math.min(data.entries.length - start, listRows)
+  const preview: string[] = []
+  if (previewRows && current && sample) {
+    const size = Math.min(72, room - gutter)
+    if (side) preview.push(color('/theme ' + current.name, theme.inlineCode, { bold: true }))
+    const description = current.description.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+    preview.push(color(visibleLine(description, size), theme.muted))
+    if (side) preview.push('')
+    preview.push(...renderThemePreview(sample, size, previewRows, sample.background, data.lang))
+  }
+  const maxColumn = side ? frameInset(width) + gutter - 3 : undefined
+  for (let row = 0; row < Math.max(count, side ? preview.length : 0); row++) {
+    const i = start + row, entry = data.entries[i]
+    let line = ''
+    if (entry && row < count) {
+      const label = entry.label ?? entry.name
+      const suffix = label !== entry.name && !side && width >= 62 ? '    ' + entry.name : ''
+      line = color((i === sel ? '❯ ' : '  ') + label, i === sel ? theme.primary : theme.assistantColor, { bold: i === sel })
+      if (entry.current) line += color('  ✓', theme.success)
+      if (entry.isDefault) line += color(en ? '  Default' : '  默认', theme.muted)
+      if (suffix) line += color(suffix, theme.dim)
+      lines.menuRows.set(lines.length + 1, { index: i, maxColumn })
+    }
+    if (side) {
+      line = visibleLine(line, gutter - 3)
+      line += ' '.repeat(Math.max(0, gutter - stringWidth(line))) + (preview[row] ?? '')
+    }
+    lines.push(padLine(line, width, theme))
+  }
+  if (!side && preview.length) {
+    lines.push(padLine('', width, theme), ...preview.map(row => padLine(row, width, theme)))
   }
   if (lines.length + footer.length < height) lines.push(padLine('', width, theme))
   lines.push(...footer)
@@ -1279,6 +1322,7 @@ export function renderPlanPicker(data: PlanPickerData, width: number, height: nu
 // validation error line. Mirrors the polished scream-code connect experience.
 
 export interface ConnectOverlayData {
+  lang?: 'zh' | 'en'
   view: ConnectView
   /** Live input buffer for input-kind steps. */
   input: string
@@ -1299,13 +1343,11 @@ export interface ConnectOverlayData {
   caret?: { row: number; col: number } | null
 }
 
-function maskSecret(value: string): string {
-  return '•'.repeat([...value].length)
-}
-
 export function renderConnect(data: ConnectOverlayData, width: number, height: number, theme: RivetTheme): string[] {
   const { view } = data
   data.caret = null
+  const en = data.lang === 'en'
+  if (view.providerPicker) return renderProviderPicker(view, data.selectedIndex, data.lang ?? 'zh', width, height, theme)
   const lines: string[] = []
   lines.push(formatBorder(width, theme, 'subtle'))
   const titleBar = view.stepLabel ? `${view.title}   ${view.stepLabel}` : view.title
@@ -1313,45 +1355,31 @@ export function renderConnect(data: ConnectOverlayData, width: number, height: n
   lines.push(frameDivider(width, theme))
 
   const innerWidth = width - 6
-  const footerPairs: [string, string][] = view.kind === 'choice'
-    ? [['↑↓', '选择'], ['Enter', '确认'], ['Esc', '取消']]
-    : view.kind === 'multi-choice'
-      ? [['↑↓', '移动'], ['空格', '勾选'], ['输入', '搜索'], ['Ctrl+A', '全选'], ['Enter', '确认'], ['Esc', '取消']]
-      : view.kind === 'busy'
-        ? [['Esc', '取消']]
-        : view.kind === 'form'
-          ? [['↑↓', '选字段'], ['←→', '移光标'], ['空格', '切换'], ['Enter', '确认'], ['Esc', '返回']]
-          : [['←→', '移动'], ['Enter', '提交'], ['Esc', '取消']]
-  const footer = hintRows(footerPairs, width, theme)
+  const footer = hintRows(connectHints(view.kind, en), width, theme)
   const contentRows = Math.max(1, height - 4 - footer.length)
   let rowsUsed = 0
   const push = (s: string): void => { lines.push(padLine(s, width, theme)); rowsUsed++ }
 
-  if (view.subtitle && rowsUsed < contentRows) {
-    for (const d of wrapToWidth(view.subtitle, innerWidth, 1)) {
-      if (rowsUsed >= contentRows) break
-      push(` ${color(d, theme.muted)}`)
-    }
-    if (rowsUsed < contentRows) push('')
+  const reserved = view.kind === 'form' ? view.fields?.length ?? 1
+    : view.options?.length ? Math.min(4, view.options.length + 1) : 1
+  const hintRowsLeft = contentRows - reserved - (view.filter !== undefined ? 1 : 0) - (data.error ? 2 : 0)
+  if (view.subtitle && hintRowsLeft > 0) {
+    for (const d of wrapConnectCopy(view.subtitle, innerWidth, Math.min(3, hintRowsLeft))) push(' ' + color(d, theme.muted))
+    if (rowsUsed < hintRowsLeft) push('')
   }
 
-  if (view.filter !== undefined && rowsUsed < contentRows) {
-    // 多选步即时搜索行：查询文本 + 计数。占位文字仅空查询时显示（非实体）；
-    // caret 是硬件光标——空时停在占位符前方（句首），非空贴在查询末尾。
-    const hasQuery = view.filter.length > 0
-    const text = hasQuery ? color(view.filter, theme.secondary) : color('输入关键字过滤模型…', theme.dim)
+  if (view.filter !== undefined && rowsUsed < contentRows - 1) {
     const counter = color(` ${view.options?.length ?? 0}/${view.optionTotal ?? 0}`, theme.muted)
-    if (data.cursorVisible !== false) {
-      // 行首 │ 边框 1 列 + ' > ' 前缀 3 列 → 文本第 5 列起；col 为 1-based。
-      data.caret = { row: lines.length + 1, col: 5 + (hasQuery ? stringWidth(view.filter) : 0) }
-    }
-    push(` ${color('>', theme.primary, { bold: true })} ${text}${counter}`)
-    if (rowsUsed < contentRows) push('')
+    const field = connectInput(width, theme, view.filter, view.filter.length, en ? 'Filter models…' : '输入关键字过滤模型…', false, counter)
+    if (data.cursorVisible !== false) data.caret = { row: lines.length + 1, col: field.column }
+    push(field.text)
+    if (rowsUsed < contentRows - reserved) push('')
   }
 
   if (view.report && view.report.length > 0) {
+    const limit = contentRows - reserved
     for (const line of view.report) {
-      if (rowsUsed >= contentRows) break
+      if (rowsUsed >= limit) break
       const toneColor = line.tone === 'ok'
         ? theme.success
         : line.tone === 'fail'
@@ -1360,21 +1388,21 @@ export function renderConnect(data: ConnectOverlayData, width: number, height: n
             ? theme.secondary
             : theme.muted
       const opts = line.tone === 'head' ? { bold: true } : undefined
-      for (const d of wrapToWidth(line.text, innerWidth, 2)) {
-        if (rowsUsed >= contentRows) break
+      for (const d of wrapConnectCopy(line.text, innerWidth, 2)) {
+        if (rowsUsed >= limit) break
         push(` ${color(d, toneColor, opts)}`)
       }
     }
-    if (rowsUsed < contentRows) push('')
+    if (rowsUsed < limit) push('')
   }
 
   if (view.kind === 'choice' || view.kind === 'multi-choice') {
     const options = view.options ?? []
     // Scroll window keeps the cursor visible in short terminals (e.g. the
     // 19-item provider list) instead of silently truncating beyond viewport.
-    const optionHeights = options.map(o => 1 + (o.description ? wrapToWidth(o.description, innerWidth, 2).length : 0))
+    const optionHeights = options.map(o => 1 + (o.description ? wrapConnectCopy(o.description, Math.max(1, innerWidth - 4), 2).length : 0))
     const win = scrollWindowWithIndicators(optionHeights, data.selectedIndex, contentRows - rowsUsed)
-    if (win.start > 0 && contentRows - rowsUsed > win.end - win.start) push(`   ${color(`↑ 以上还有 ${win.start} 项`, theme.muted)}`)
+    if (win.start > 0 && contentRows - rowsUsed > win.end - win.start) push(`   ${color(en ? `↑ ${win.start} more` : `↑ 以上还有 ${win.start} 项`, theme.muted)}`)
     for (let i = win.start; i < win.end && rowsUsed < contentRows; i++) {
       const opt = options[i]!
       const selected = i === data.selectedIndex
@@ -1387,17 +1415,17 @@ export function renderConnect(data: ConnectOverlayData, width: number, height: n
       const label = selected ? color(opt.label, labelColor, { bold: true }) : color(opt.label, labelColor)
       push(` ${cursor} ${star} ${box}${label}`)
       if (opt.description && rowsUsed < contentRows) {
-        for (const d of wrapToWidth(opt.description, innerWidth, 2)) {
+        for (const d of wrapConnectCopy(opt.description, Math.max(1, innerWidth - 4), 2)) {
           if (rowsUsed >= contentRows) break
           push(`     ${color(d, theme.muted)}`)
         }
       }
     }
     if (win.end < options.length && rowsUsed < contentRows) {
-      push(`   ${color(`↓ 以下还有 ${options.length - win.end} 项`, theme.muted)}`)
+      push(`   ${color(en ? `↓ ${options.length - win.end} more` : `↓ 以下还有 ${options.length - win.end} 项`, theme.muted)}`)
     }
   } else if (view.kind === 'busy') {
-    push(` ${color('⠋ 请稍候…', theme.primary, { bold: true })}`)
+    push(` ${color(en ? 'Checking…' : '⠋ 请稍候…', theme.primary, { bold: true })}`)
   } else if (view.kind === 'form') {
     // 单步表单：字段竖排，选中行带硬件 caret（text 字段）或高亮值（toggle）。
     const fields = view.fields ?? []
@@ -1406,7 +1434,9 @@ export function renderConnect(data: ConnectOverlayData, width: number, height: n
       const f = fields[i]!
       const selected = i === active
       const cursor = selected ? color(CURSOR, theme.primary, { bold: true }) : ' '
-      const labelStr = color(`${f.label}：`, selected ? theme.primary : theme.muted, selected ? { bold: true } : undefined)
+      const prefix = ' '.repeat(Math.max(0, 2 - frameInset(width))) + cursor + ' '
+      const label = f.label + (en ? ': ' : '：')
+      const labelStr = color(label, selected ? theme.primary : theme.muted, selected ? { bold: true } : undefined)
       let valueStr: string
       if (f.kind === 'toggle') {
         valueStr = color(f.value, selected ? theme.primary : theme.muted)
@@ -1415,32 +1445,22 @@ export function renderConnect(data: ConnectOverlayData, width: number, height: n
         if (selected && data.cursorVisible !== false) {
           const caretPos = Math.min(Math.max(data.cursorPos ?? f.value.length, 0), f.value.length)
           // caret col = 行首 │ 边框 1 列 + 纯文本前缀宽 + 值前缀宽 + 1（1-based）。
-          const prefixWidth = stringWidth(` ${CURSOR} ${f.label}：`)
-          data.caret = { row: lines.length + 1, col: prefixWidth + stringWidth(f.value.slice(0, caretPos)) + 2 }
+          const prefixWidth = stringWidth(prefix + label) + frameInset(width)
+          data.caret = { row: lines.length + 1, col: Math.min(width, prefixWidth + stringWidth(f.value.slice(0, caretPos)) + 1) }
         }
       }
       const hint = selected && f.hint ? color(`  ${f.hint}`, theme.dim) : ''
-      push(` ${cursor} ${labelStr}${valueStr}${hint}`)
+      push(prefix + labelStr + valueStr + hint)
     }
   } else {
-    const shown = view.masked ? maskSecret(data.input) : data.input
-    // 掩码步按码点展示，先把 UTF-16 位置换算成码点。
-    const utf16Pos = Math.min(Math.max(data.cursorPos ?? data.input.length, 0), data.input.length)
-    const pos = view.masked ? data.input.slice(0, utf16Pos).length : utf16Pos
-    // 光标是硬件 caret（格子边界、零占位），不在行内画任何字形；
-    // 占位符仅空输入时显示，非实体。
-    const body = shown.length > 0
-      ? color(shown, theme.secondary)
-      : color(view.placeholder ?? '', theme.dim)
-    if (data.cursorVisible !== false) {
-      data.caret = { row: lines.length + 1, col: 5 + stringWidth(shown.slice(0, pos)) }
-    }
-    push(` ${color('>', theme.primary, { bold: true })} ${body}`)
+    const field = connectInput(width, theme, data.input, data.cursorPos ?? data.input.length, view.placeholder, view.masked)
+    if (data.cursorVisible !== false) data.caret = { row: lines.length + 1, col: field.column }
+    push(field.text)
   }
 
   if (data.error && rowsUsed < contentRows) {
-    push('')
-    for (const d of wrapToWidth(data.error, innerWidth, 1)) {
+    if (rowsUsed < contentRows - 1) push('')
+    for (const d of wrapConnectCopy(data.error, innerWidth, Math.min(3, contentRows - rowsUsed))) {
       if (rowsUsed >= contentRows) break
       push(` ${color(d, theme.error ?? theme.primary)}`)
     }

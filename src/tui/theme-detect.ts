@@ -1,17 +1,4 @@
-/**
- * 终端背景明暗检测 — `theme: "auto"` 支撑。
- *
- * 检测链（先到先得）：
- * 1. OSC 11 查询终端背景色（`ESC ] 11 ; ? BEL`）——现代终端（iTerm2/kitty/
- *    WezTerm/Windows Terminal/Ghostty…）会回 `ESC ] 11 ; rgb:RRRR/GGGG/BBBB`，
- *    按感知亮度判明暗。500ms 超时。
- * 2. COLORFGBG 环境变量兜底（rxvt 系约定 `<fg>;<bg>`，bg 7/15 视为亮）。
- * 3. 全部失败 → 'dark'（终端世界的保守默认）。
- *
- * 必须在 TUI 接管 stdin 之前调用（startup 阶段），内部临时开 raw mode 读响应，
- * 结束后恢复原状。非 TTY（管道/CI）直接走 env 兜底。
- */
-
+/** Prefer COLORFGBG, then briefly query OSC 11 before the TUI owns stdin. */
 export type TerminalBackground = 'dark' | 'light'
 
 /** 解析 OSC 11 响应中的 rgb 载荷 → 感知亮度 [0,1]。无法解析返回 null。 */
@@ -37,7 +24,7 @@ export function parseColorFgBg(env: string | undefined): TerminalBackground | nu
 }
 
 export interface DetectBackgroundOptions {
-  /** OSC 11 响应等待上限（毫秒）。默认 500。 */
+  /** OSC 11 响应等待上限（毫秒）。默认 100。 */
   timeoutMs?: number
   /** 注入的 stdin/stdout（测试用）。默认 process 全局流。 */
   stdin?: NodeJS.ReadStream
@@ -53,51 +40,47 @@ export async function detectTerminalBackground(opts: DetectBackgroundOptions = {
   const stdin = opts.stdin ?? process.stdin
   const stdout = opts.stdout ?? process.stdout
   const env = opts.env ?? process.env
-  const timeoutMs = opts.timeoutMs ?? 500
-
-  const fallback = (): TerminalBackground => parseColorFgBg(env.COLORFGBG) ?? 'dark'
-
-  if (!stdin.isTTY || !stdout.isTTY) return fallback()
+  const timeoutMs = opts.timeoutMs ?? 100
+  const known = parseColorFgBg(env.COLORFGBG)
+  if (known) return known
+  if (!stdin.isTTY || !stdout.isTTY || stdin.readableFlowing || stdin.listenerCount('data') ||
+    env.TERM === 'dumb' || env.NO_COLOR || env.FORCE_COLOR === '0') return 'dark'
 
   const wasRaw = stdin.isRaw === true
-  try {
-    const result = await new Promise<TerminalBackground | null>(resolve => {
-      let buffer = ''
-      let done = false
-      const finish = (value: TerminalBackground | null): void => {
-        if (done) return
-        done = true
-        clearTimeout(timer)
-        stdin.off('data', onData)
-        try { if (!wasRaw) stdin.setRawMode(false) } catch { /* 恢复失败不致命 */ }
-        stdin.pause()
-        resolve(value)
+  return new Promise<TerminalBackground>(resolve => {
+    // Preserve input bytes across chunk boundaries. A user can type or paste
+    // before the terminal answers, including on the same read as the OSC.
+    let pending = ''
+    const finish = (result: TerminalBackground): void => {
+      clearTimeout(timer)
+      stdin.off('data', onData)
+      stdin.pause()
+      try { if (!wasRaw) stdin.setRawMode(false) } catch { /* stream closed */ }
+      if (pending && !stdin.destroyed && !stdin.readableEnded) stdin.unshift(Buffer.from(pending, 'latin1'))
+      resolve(result)
+    }
+    const onData = (chunk: Buffer | string): void => {
+      pending += Buffer.from(chunk).toString('latin1')
+      const match = /\x1b\]11;rgb:[\da-f]{1,4}\/[\da-f]{1,4}\/[\da-f]{1,4}(?:\x07|\x1b\\)/i.exec(pending)
+      if (match) {
+        pending = pending.slice(0, match.index) + pending.slice(match.index + match[0].length)
+        finish((parseOsc11Luminance(match[0]) ?? 0) > 0.5 ? 'light' : 'dark')
+      } else if (pending.length > 8192) {
+        finish('dark')
       }
-      const onData = (chunk: Buffer): void => {
-        buffer += chunk.toString('latin1')
-        // 响应终止符：BEL (\x07) 或 ST (ESC \)
-        if (/\]11;.*(\x07|\x1B\\)/.test(buffer)) {
-          const lum = parseOsc11Luminance(buffer)
-          finish(lum === null ? null : (lum > 0.5 ? 'light' : 'dark'))
-        }
-      }
-      const timer = setTimeout(() => finish(null), timeoutMs)
-      try {
-        if (!wasRaw) stdin.setRawMode(true)
-        stdin.resume()
-        stdin.on('data', onData)
-        stdout.write('\x1B]11;?\x07')
-      } catch {
-        finish(null)
-      }
-    })
-    return result ?? fallback()
-  } catch {
-    return fallback()
-  }
+    }
+    const timer = setTimeout(() => finish('dark'), timeoutMs)
+    try {
+      if (!wasRaw) stdin.setRawMode(true)
+      stdin.on('data', onData)
+      stdin.resume()
+      stdout.write('\x1B]11;?\x07')
+    } catch {
+      finish('dark')
+    }
+  })
 }
 
-/** auto 主题的默认落点：dark → graphite，light → paper。 */
-export function autoThemeFor(background: TerminalBackground): 'graphite' | 'paper' {
-  return background === 'light' ? 'paper' : 'graphite'
+export function autoThemeFor(background: TerminalBackground): 'tianshu-dark' | 'tianshu-light' {
+  return background === 'light' ? 'tianshu-light' : 'tianshu-dark'
 }

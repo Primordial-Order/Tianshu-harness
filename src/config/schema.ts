@@ -849,9 +849,7 @@ export const envSchema = z.object({
 }).default({})
 
 export const uiSchema = z.object({
-  /** Default TUI color theme used on startup. Runtime /theme switches are not persisted.
-   *  Accepts: builtin theme name | 'auto' (detect terminal background via OSC 11 /
-   *  COLORFGBG, pick graphite/paper) | 'custom:<name>' (~/.rivet/themes/<name>.json). */
+  /** Defaults to 'auto' (Tianshu dark/light). /theme can also save a named or custom palette. */
   theme: z.union([
     z.enum(THEME_NAMES),
     z.literal('auto'),

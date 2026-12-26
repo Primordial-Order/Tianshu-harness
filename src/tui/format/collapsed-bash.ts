@@ -152,7 +152,7 @@ export function formatCollapsedBashGroup(input: FormatCollapsedBashGroupInput): 
       toolName: 'bash', toolInput: { command: entry.command }, cwd: input.cwd,
       content: expanded ? entry.content ?? '' : '', rawPath: expanded ? entry.rawPath : undefined, isError: entry.isError,
       columns: !expanded && group.entries.length === 1 ? collapsedTitleColumns(input.columns, expandHint) : input.columns,
-      maxLines: 3, expanded, expandHint: input.expandHint,
+      maxLines: 3, expanded, compact: !expanded, expandHint: input.expandHint,
     }, theme)
     if (expanded) lines.push(...card)
     else {
