@@ -279,6 +279,30 @@ export const MCP_PRESETS: McpPreset[] = [
     docsUrl: 'https://github.com/healthvietnam/healthvietnam.com',
     optIn: true,
   },
+  {
+    id: 'martllm',
+    name: 'MartLLM',
+    description:
+      '多模态生成 MCP —— 用一个 API 密钥生成图片、视频、音乐、语音与文本；可先用免费的 quote 估价。启用后请求会发送到 MartLLM 并计入你的账户。',
+    category: 'productivity',
+    transport: 'streamableHttp',
+    url: 'https://api.martllm.com/mcp',
+    requiredHeaders: [
+      {
+        key: 'Authorization',
+        label: 'MartLLM API Key',
+        placeholder: 'ull_…',
+        valuePrefix: 'Bearer ',
+        help: '在 MartLLM 控制台创建 API 密钥（登录后进入 Keys 页面）。API 从账户预付余额按量扣费，可先用免费的 quote 估算单次价格；密钥只存入本机 config.json。',
+        obtainUrl: 'https://martllm.com/dashboard/keys',
+        obtainLabel: '获取 API Key',
+      },
+    ],
+    expectedTools: ['list_models', 'get_model', 'quote', 'generate_image'],
+    author: { name: 'MartLLM', url: 'https://martllm.com' },
+    docsUrl: 'https://martllm.com/docs/mcp',
+    optIn: true,
+  },
 ]
 
 /** Look up a preset by id. */
