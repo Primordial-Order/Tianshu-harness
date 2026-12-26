@@ -192,6 +192,18 @@ test('Health Vietnam stays opt-in, with no credential prompts', () => {
   assert.ok(!p.requiredEnv?.length && !p.requiredHeaders?.length && !p.auth)
 })
 
+test('MartLLM stays opt-in and takes a bearer API key', () => {
+  const p = findMcpPreset('martllm')!
+  assert.equal(p.optIn, true)
+  assert.equal(p.transport, 'streamableHttp')
+  assert.equal(p.url, 'https://api.martllm.com/mcp')
+  const authHeader = p.requiredHeaders?.find(h => h.key === 'Authorization')
+  assert.ok(authHeader, 'MartLLM preset must declare an Authorization header field')
+  assert.equal(authHeader.valuePrefix, 'Bearer ')
+  assert.equal(authHeader.obtainUrl, 'https://martllm.com/dashboard/keys')
+  assert.ok(!p.auth, 'MartLLM preset uses the API key path only')
+})
+
 test('GET /mcp/presets returns presets + configuredIds (auth-gated)', async () => {
   const routes = buildMcpRoutes(() => null, 'secret-token')
   const handler = routes['GET /mcp/presets']!
