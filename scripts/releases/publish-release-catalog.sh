@@ -50,7 +50,6 @@ while [ $# -gt 0 ]; do
 done
 
 REPO="Primordial-Order/Tianshu-harness"
-ATOMGIT_GIT="https://atomgit.com/huiliyi37/Tianshu-harness.git"
 fail() { echo "✗ $*" >&2; exit 1; }
 step() { echo ""; echo "==> $*"; }
 [ "$SKIP_ATOMGIT" != 1 ] || fail "--skip-atomgit 不允许用于稳定发布：必须完成 AtomGit 双源验证与元数据发布"
@@ -95,6 +94,7 @@ step "前置检查 4/${PTOTAL}：website checkout"
 echo "    $WEBSITE ✓"
 
 step "前置检查 5/${PTOTAL}：AtomGit 已镜像 v$VER tag"
+ATOMGIT_GIT="$(node --input-type=module -e "import { ATOMGIT_GIT_URL } from './scripts/releases/anonymous-download.mjs'; console.log(ATOMGIT_GIT_URL)")"
 if ! HIT="$(GIT_TERMINAL_PROMPT=0 git ls-remote --tags "$ATOMGIT_GIT" "refs/tags/v$VER" 2>/dev/null)"; then
   fail "AtomGit tag 探测失败——不得跳过 AtomGit 或以 GitHub 单源继续发布"
 fi

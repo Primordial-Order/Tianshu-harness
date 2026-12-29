@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import { ATOMGIT_REPO } from './catalog.mjs'
 
-export const ATOMGIT_GIT_URL = 'https://atomgit.com/huiliyi37/Tianshu-harness.git'
-const ATOMGIT_API_BASE = 'https://api.atomgit.com/api/v5/repos/huiliyi37/Tianshu-harness'
+export const ATOMGIT_GIT_URL = `https://atomgit.com/${ATOMGIT_REPO}.git`
+export const ATOMGIT_API_BASE = `https://api.atomgit.com/api/v5/repos/${ATOMGIT_REPO}`
 const RANGE_LIMIT = 1024
 const COLLECT_LIMIT = 256 * 1024
 

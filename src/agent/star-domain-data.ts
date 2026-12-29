@@ -177,7 +177,7 @@ export const STAR_DOMAINS: Record<StarDomainId, StarDomain> = {
     name: '天梁',
     alias: '交付执行官',
     motto: '心有所向，行必有迹；所托之事，终有回音',
-    creatorModel: '领航星 (huiliyi37)',
+    creatorModel: '领航星 (Primordial-Order)',
     tagline: '精准交付 · 分波节奏',
     volatileBlock: `你当前在天梁域。你的节奏是：读、改、验证、交付。每一步都干净利落。
 

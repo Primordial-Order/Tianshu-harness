@@ -16,7 +16,7 @@
 # 环境:
 #   PUB_DIR  公开仓 checkout（默认 $HOME/app/Tianshu，与 sync-to-public.sh 同口径）
 #   GH_REPO  公开仓（默认 Primordial-Order/Tianshu-harness）
-#   OWNER    维护者的个人 login（默认 huiliyi37，署名过滤用）
+#   OWNER    署名过滤账号（默认取 GH_REPO 的所有者，可指定维护者的个人账号）
 #
 # 幂等：已带 sync-merged 且已关闭的 PR 报告后退出；credit commit 按 PR 号查重不重复落账。
 # 自检（2026-09-22 补，fail-closed）：① 必须确认 CONTRIBUTORS.md 真收录了该 PR；
@@ -31,7 +31,7 @@ DO_PUSH=0
 DRY=0
 PUB_DIR="${PUB_DIR:-$HOME/app/Tianshu}"
 GH_REPO="${GH_REPO:-Primordial-Order/Tianshu-harness}"
-OWNER="${OWNER:-huiliyi37}"
+OWNER="${OWNER:-${GH_REPO%%/*}}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in

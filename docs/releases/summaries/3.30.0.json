@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "version": "3.30.0",
   "date": "2026-10-11",
-  "fullNotesUrl": "https://github.com/huiliyi37/Tianshu-harness/releases/tag/v3.30.0",
+  "fullNotesUrl": "https://github.com/Primordial-Order/Tianshu-harness/releases/tag/v3.30.0",
   "locales": {
     "zh": {
       "title": "自动更新链端到端修复与受控灰度上线",

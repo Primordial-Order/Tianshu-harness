@@ -166,7 +166,9 @@ test('临时仓库完整模拟：三平台后才发布 AtomGit metadata，再进
   const log = join(dir, 'calls.log')
   try {
     copy(join(root, SCRIPT), join(dir, SCRIPT))
-    copy(join(root, 'scripts/releases/release-notes.mjs'), join(dir, 'scripts/releases/release-notes.mjs'))
+    for (const name of ['release-notes.mjs', 'anonymous-download.mjs', 'catalog.mjs']) {
+      copy(join(root, 'scripts/releases', name), join(dir, 'scripts/releases', name))
+    }
     copy(join(root, 'latest.json'), join(dir, 'latest.json'))
     copy(join(root, 'update-control.json'), join(dir, 'update-control.json'))
     copy(join(root, `docs/releases/summaries/${manifest.version}.json`), join(dir, `docs/releases/summaries/${manifest.version}.json`))

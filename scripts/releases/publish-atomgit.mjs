@@ -4,9 +4,8 @@ import { pathToFileURL } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { sha256 } from './generate-catalog.mjs'
 import { validateCatalog } from './catalog.mjs'
-import { assertAnonymousProof, atomgitDownloadURL, probeAtomgitTag, verifyAnonymousDownload } from './anonymous-download.mjs'
+import { ATOMGIT_API_BASE as BASE, assertAnonymousProof, atomgitDownloadURL, probeAtomgitTag, verifyAnonymousDownload } from './anonymous-download.mjs'
 
-const BASE = 'https://api.atomgit.com/api/v5/repos/huiliyi37/Tianshu-harness'
 export const downloadURL = atomgitDownloadURL
 
 /** 给脚本自造的失败打阶段标记：顶层 catch 只对它打印 message（文案只含阶段名与 HTTP 状态码，不含预签名 URL）。 */

@@ -257,7 +257,7 @@ export function buildFirejailCommand(command: string, writableRoots: string[]): 
 }
 
 /**
- * Wrap a command for the Landlock launcher（`@huiliyi37/node-addon-landlock-run`
+ * Wrap a command for the Landlock launcher（`node-addon-landlock-run`
  * 的预编译二进制，npm optional dep 自带、Linux 5.13+ 内核原生）。bwrap 需要
  * unprivileged userns/mount 且多数发行版不预装——landlock 是零外部依赖的可用
  * 性兜底 rung：self-restrict-then-exec，规则跨 execve 继承，沙箱内进程不可
@@ -290,6 +290,8 @@ export function buildLandlockCommand(
   ].join(' ')
 }
 
+const LANDLOCK_PACKAGE = '@huiliyi37/node-addon-landlock-run'
+
 /** Landlock 探测结果缓存：probe 是 spawnSync 短命子进程，进程内只跑一次。 */
 let _landlockUsable: boolean | null = null
 
@@ -303,7 +305,7 @@ function defaultLandlockUsable(): boolean {
   try {
     // mammoth 同款可选依赖模式：不进 RUNTIME_BUNDLED，缺失时静默降级。
     const req = createRequire(import.meta.url)
-    const mod = req('@huiliyi37/node-addon-landlock-run') as {
+    const mod = req(LANDLOCK_PACKAGE) as {
       probe: (launcher?: string, opts?: { timeoutMs?: number }) => 'full' | 'partial' | 'unusable'
       launcherPath: () => string
     }
@@ -318,7 +320,7 @@ function defaultLandlockUsable(): boolean {
 function defaultLandlockLauncherPath(): string {
   try {
     const req = createRequire(import.meta.url)
-    const mod = req('@huiliyi37/node-addon-landlock-run') as { launcherPath: () => string }
+    const mod = req(LANDLOCK_PACKAGE) as { launcherPath: () => string }
     return mod.launcherPath()
   } catch {
     return 'landlock-run'

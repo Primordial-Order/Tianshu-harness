@@ -91,8 +91,8 @@ These areas affect core agent runtime behavior. PRs require extra scrutiny:
 
 ### 🔴 保护区 · Protected Zone — 仅限项目维护者审批 · Owner Review Required
 
-以下文件定义天枢的身份认知、长期记忆契约与核心系统提示词。**触及这些路径的 PR 必须由项目创建者（[@huiliyi37](https://github.com/huiliyi37) / `@banxia`）显式审批。** 这里的任何一行改动都会级联影响所有会话与前缀缓存指纹。
-These files define the agent's identity, memory, and cognitive architecture. **PRs touching these files require explicit approval from the project owner ([@huiliyi37](https://github.com/huiliyi37) / `@banxia`).** Changes here cascade into all agent sessions — a single incorrect edit can corrupt the shared knowledge base or break prefix cache stability.
+以下文件定义天枢的身份认知、长期记忆契约与核心系统提示词。**触及这些路径的 PR 必须由[Primordial-Order](https://github.com/Primordial-Order) 指定的项目负责人明确批准。** 这里的任何一行改动都会级联影响所有会话与前缀缓存指纹。
+These files define the agent's identity, memory, and cognitive architecture. **PRs touching these files require explicit approval from the project owner designated by [Primordial-Order](https://github.com/Primordial-Order).** Changes here cascade into all agent sessions — a single incorrect edit can corrupt the shared knowledge base or break prefix cache stability.
 
 | 路径 · Path | 保护对象 · What It Protects |
 |---|---|

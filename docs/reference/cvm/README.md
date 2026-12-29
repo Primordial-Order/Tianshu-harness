@@ -31,7 +31,7 @@ related: [../cvm-cognitive-runtime.md, ../../CVM运行时对Agent模型的实证
 
 ## 署名与许可
 
-系列署名为 **天枢 Tianshu Harness**。项目创建者与核心开发者为 [@huiliyi37](https://github.com/huiliyi37)。© 2026 Tianshu Contributors。
+系列署名为 **天枢 Tianshu Harness**。项目由 [Primordial-Order](https://github.com/Primordial-Order) 维护。© 2026 Tianshu Contributors。
 
 - 系列导读、三篇文章的正文与原创图表、第三篇英文版和实验说明采用 [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/deed.zh-hans)。依此许可分享时，请保留署名、版权信息、原文与许可链接，限非商业用途，不分发改编版本。法定例外与限制不受影响。
 - 实验中标有 `Apache-2.0` 的 JavaScript 代码和仓库源代码沿用 [Apache License 2.0](../../../LICENSE)。第三方材料保留各自的署名和许可。
@@ -46,6 +46,6 @@ related: [../cvm-cognitive-runtime.md, ../../CVM运行时对Agent模型的实证
 2. [A five-task pilot](../../CVM运行时对Agent模型的实证影响.md) (Chinese) compares two configurations of one model. In task three, a concern raised during analysis fades during execution. The small sample limits what we can infer about other tasks and models.
 3. [Exploration and evidence feedback](exploration.en.md) follows a tie-breaking bug through the public implementation. The [four offline experiments](../../guides/cvm-exploration-lab.md) use synthetic data and run without a model account.
 
-**Credit** the series to **Tianshu Harness**. The project was founded by [@huiliyi37](https://github.com/huiliyi37). © 2026 Tianshu Contributors. [BibTeX entries](references.bib) include the title, date and source of each article.
+**Credit** the series to **Tianshu Harness**. [Primordial-Order](https://github.com/Primordial-Order) maintains the project. © 2026 Tianshu Contributors. [BibTeX entries](references.bib) include the title, date and source of each article.
 
 The series introduction, articles, original diagrams, English edition and lab prose are licensed under [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/). When sharing under this license, retain credit, copyright notices and links to the original and license. Share only for noncommercial purposes and do not distribute adaptations. Statutory exceptions and limitations still apply. The marked JavaScript examples and repository source code use the [Apache License 2.0](../../../LICENSE). Third-party material retains its own terms.

@@ -3,6 +3,10 @@ export const CATALOG_URLS = [
   'https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/release-catalog.json',
   'https://github.com/Primordial-Order/Tianshu-harness/releases/latest/download/release-catalog.json',
 ]
+// These external coordinates are independent of the current GitHub organization.
+// The mirror still serves production downloads. Old catalogs are pinned byte-for-byte.
+export const ATOMGIT_REPO = 'huiliyi37/Tianshu-harness'
+export const LEGACY_GITHUB_REPO = 'huiliyi37/Tianshu-harness'
 export const SOURCE_IDS = ['atomgit', 'github', 'oss']
 export function stableVersion(version) {
   return typeof version === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version) && version.split('.').every(n => Number.isSafeInteger(Number(n)))
@@ -20,8 +24,8 @@ export function sourceURL(source, raw) {
   if (!allowed[source]?.includes(url.hostname)) throw new Error('Unexpected download source host')
   // Pinned catalogs from before the transfer still contain the former owner.
   if (source === 'github' && !url.pathname.startsWith('/Primordial-Order/Tianshu-harness/releases/download/')
-    && !url.pathname.startsWith('/huiliyi37/Tianshu-harness/releases/download/')) throw new Error('Unexpected GitHub release path')
-  if (source === 'atomgit' && !url.pathname.includes('/huiliyi37/Tianshu-harness/')) throw new Error('Unexpected AtomGit release path')
+    && !url.pathname.startsWith(`/${LEGACY_GITHUB_REPO}/releases/download/`)) throw new Error('Unexpected GitHub release path')
+  if (source === 'atomgit' && !url.pathname.includes(`/${ATOMGIT_REPO}/`)) throw new Error('Unexpected AtomGit release path')
   if (source === 'oss' && !url.pathname.startsWith('/tianshu/v')) throw new Error('Unexpected OSS release path')
   return url.href
 }

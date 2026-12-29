@@ -45,8 +45,8 @@ export interface ContributorEntry {
 }
 
 export const CONTRIBUTORS_REPO = 'Primordial-Order/Tianshu-harness'
-// PR authors are user accounts, independent of the organization that owns the repository.
-export const REPO_OWNER = 'huiliyi37'
+// Set OWNER to exclude an individual maintainer when running the ledger for an organization.
+export const REPO_OWNER = process.env.OWNER || CONTRIBUTORS_REPO.split('/')[0]
 
 const prUrl = (n: number): string => `https://github.com/${CONTRIBUTORS_REPO}/pull/${n}`
 

@@ -376,7 +376,7 @@ describe('executeBatch backfills a result for every tool_use (no orphans)', () =
 /**
  * RED probe (2026-08-10 desktop "写文件时服务中断" 调查): batch 中第二个工具
  * 执行中途 abort 时，第一个已成功执行的结果必须仍进入 addToolResults。
- * 现场证据（test-huiliyi37 会话 jsonl L199-201）：edit_file batch 两个调用
+ * 现场证据（test-Primordial-Order 会话 jsonl L199-201）：edit_file batch 两个调用
  * 都变成 auto-recovered 占位，第一个在 trace 里有成功记录——结果在
  * addToolResults 之前丢失。本测试用真实 executeBatch 复现该路径。
  */

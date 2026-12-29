@@ -3,15 +3,30 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { main as publishRouting } from './publish-routing.mjs'
+import { main as publishRouting, notesForCatalog } from './publish-routing.mjs'
+import { ATOMGIT_REPO, LEGACY_GITHUB_REPO } from './catalog.mjs'
 import { verifyPromotionReadiness } from './publish-update-control.mjs'
 import { pinnedOssCatalogObject, pinnedOssCatalogURL } from './pinned-oss-catalog.mjs'
 import { digest } from './update-control.mjs'
 
 const platforms = ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64']
-const atomgitURL = (version, name) => `https://api.atomgit.com/api/v5/repos/huiliyi37/Tianshu-harness/releases/v${version}/attach_files/${name}/download`
+const atomgitURL = (version, name) => `https://api.atomgit.com/api/v5/repos/${ATOMGIT_REPO}/releases/v${version}/attach_files/${name}/download`
 const githubURL = (version, name) => `https://github.com/Primordial-Order/Tianshu-harness/releases/download/v${version}/${name}`
 const ossURL = (version, name) => `https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/v${version}/${name}`
+
+test('a pre-transfer catalog reproduces the original release notes without changing project links for new releases', () => {
+  const version = '3.30.0'
+  const current = 'https://github.com/Primordial-Order/Tianshu-harness'
+  const legacy = `https://github.com/${LEGACY_GITHUB_REPO}`
+  const path = `/releases/tag/v${version}`
+  const notes = { version, fullNotesUrl: current + path, locales: { zh: {}, en: {} } }
+  const catalog = { version, releaseNotesUrl: `${legacy}/releases/download/v${version}/release-notes.json` }
+  assert.deepEqual(notesForCatalog(notes, catalog), { ...notes, fullNotesUrl: legacy + path })
+  assert.equal(notes.fullNotesUrl, current + path)
+  assert.equal(notesForCatalog(notes, { ...catalog, releaseNotesUrl: githubURL(version, 'release-notes.json') }), notes)
+  const custom = { ...notes, fullNotesUrl: 'https://tianshuharness.com/releases' }
+  assert.equal(notesForCatalog(custom, catalog), custom)
+})
 
 function fixture() {
   const version = '3.30.0', remote = new Map(), artifacts = []

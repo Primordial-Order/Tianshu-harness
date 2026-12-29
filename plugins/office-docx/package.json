@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Native .docx read/write (docx generation + mammoth text extraction) — synced with @huiliyi37/dsh-office 0.1.5",
+  "description": "Native .docx read/write (docx generation + mammoth text extraction) — synced with dsh-office 0.1.5",
   "tianshu": {
     "name": "office-docx",
     "version": "1.0.0",

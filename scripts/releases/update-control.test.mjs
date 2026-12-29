@@ -8,13 +8,13 @@ import { CONTROL_URLS, canonical, digest, bucket, validateControl, chooseControl
 import { publishTransaction, readRemote, main, verifyPromotionReadiness, buildLegacyOssManifest } from './publish-update-control.mjs'
 import { summarizeRouting } from './report-routing.mjs'
 import { guardStablePublication } from './guard-stable-publication.mjs'
-import { CATALOG_URLS } from './catalog.mjs'
+import { CATALOG_URLS, ATOMGIT_REPO } from './catalog.mjs'
 
 const fixture = () => ({ schemaVersion: 1, revision: 1, stable: { version: '3.29.2', catalogSha256: 'a'.repeat(64) }, candidate: { version: '3.30.0', catalogSha256: 'b'.repeat(64), platforms: { 'darwin-aarch64': { status: 'active', percentage: 0 }, 'windows-x86_64': { status: 'active', percentage: 0 } } }, revokedVersions: [] })
 const catalog = () => ({ version: '3.30.0', artifacts: ['darwin-aarch64', 'windows-x86_64'].map(platform => ({ platform, purpose: 'update', sha256: 'c'.repeat(64) })) })
 const evidence = () => ({ version: '3.30.0', platforms: Object.fromEntries(catalog().artifacts.map(a => [a.platform, { sha256: a.sha256, passed: true, checkedAt: '2026-10-09T00:00:00Z', conclusion: 'Installed signed package on a real test machine', realSignedUpgrade: true }])) })
 const promotionPlatforms = ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64']
-const atomgitURL = (version, name) => `https://api.atomgit.com/api/v5/repos/huiliyi37/Tianshu-harness/releases/v${version}/attach_files/${name}/download`
+const atomgitURL = (version, name) => `https://api.atomgit.com/api/v5/repos/${ATOMGIT_REPO}/releases/v${version}/attach_files/${name}/download`
 const githubURL = (version, name) => `https://github.com/Primordial-Order/Tianshu-harness/releases/download/v${version}/${name}`
 const ossURL = (version, name) => `https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/v${version}/${name}`
 function promotionFixture(version = '3.30.0') {
@@ -164,7 +164,7 @@ test('promotion readiness requires a mirrored AtomGit tag and distinguishes prob
     const f = promotionFixture(); f.probeTag = probeTag
     await assert.rejects(readiness(f), error => {
       assert.match(error.message, expected)
-      assert.match(error.message, /https:\/\/atomgit\.com\/huiliyi37\/Tianshu-harness\.git#refs\/tags\/v3\.30\.0/)
+      assert.ok(error.message.includes(`https://atomgit.com/${ATOMGIT_REPO}.git#refs/tags/v3.30.0`))
       assert.ok(error.issues.some(issue => issue.check === 'atomgit-tag'))
       return true
     })

@@ -4,11 +4,11 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chooseCatalog, selectSources, validateCatalog, assertCatalogUpdate } from './catalog.mjs'
+import { ATOMGIT_REPO, LEGACY_GITHUB_REPO, chooseCatalog, selectSources, validateCatalog, assertCatalogUpdate } from './catalog.mjs'
 import { generateCatalog } from './generate-catalog.mjs'
 import { atomgitClient, uploadImmutable } from './publish-atomgit.mjs'
 const bytes = Buffer.from('signed installer fixture'), digest = createHash('sha256').update(bytes).digest('hex')
-const entry = (source, verified = true) => ({ url: source === 'github' ? 'https://github.com/Primordial-Order/Tianshu-harness/releases/download/v3.28.0/Tianshu_3.28.0_x64-setup.exe' : source === 'oss' ? 'https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/v3.28.0/Tianshu_3.28.0_x64-setup.exe' : 'https://api.atomgit.com/api/v5/repos/huiliyi37/Tianshu-harness/releases/v3.28.0/attach_files/Tianshu_3.28.0_x64-setup.exe/download', verified, verifiedAt:'2026-10-07T00:00:00Z', sha256:digest, size:bytes.length, anonymous:true })
+const entry = (source, verified = true) => ({ url: source === 'github' ? 'https://github.com/Primordial-Order/Tianshu-harness/releases/download/v3.28.0/Tianshu_3.28.0_x64-setup.exe' : source === 'oss' ? 'https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/v3.28.0/Tianshu_3.28.0_x64-setup.exe' : `https://api.atomgit.com/api/v5/repos/${ATOMGIT_REPO}/releases/v3.28.0/attach_files/Tianshu_3.28.0_x64-setup.exe/download`, verified, verifiedAt:'2026-10-07T00:00:00Z', sha256:digest, size:bytes.length, anonymous:true })
 const fixture = () => ({ schemaVersion:1, revision:1, version:'3.28.0', publishedAt:'2026-10-07T00:00:00Z', artifacts:[{ platform:'windows-x86_64', purpose:'update', fileName:'Tianshu_3.28.0_x64-setup.exe', size:bytes.length, sha256:digest, signature:'signed', sources:{ atomgit:entry('atomgit'), github:entry('github'), oss:entry('oss') } }] })
 test('auto uses verified AtomGit then GitHub and never OSS', () => {
   const c = fixture(); assert.deepEqual(selectSources(c,'windows-x86_64','update').candidates.map(x=>x.source),['atomgit','github'])
@@ -60,7 +60,7 @@ test('new catalogs use the organization and retries preserve pre-transfer URLs',
   const current = await generateCatalog(args)
   assert.equal(current.releaseNotesUrl, 'https://github.com/Primordial-Order/Tianshu-harness/releases/download/v3.28.0/release-notes.json')
   for (const item of current.artifacts) assert.equal(item.sources.github.url, asset.sources.github.url)
-  const legacy = JSON.parse(JSON.stringify(current).replaceAll('github.com/Primordial-Order/', 'github.com/huiliyi37/'))
+  const legacy = JSON.parse(JSON.stringify(current).replaceAll('github.com/Primordial-Order/Tianshu-harness/', `github.com/${LEGACY_GITHUB_REPO}/`))
   assert.deepEqual(await generateCatalog({ ...args, previousCatalog: legacy }), legacy)
 })
 test('--atomgit marks verified only after the injected live verifier succeeds', async () => {

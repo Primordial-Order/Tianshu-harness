@@ -3,11 +3,23 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { validateCatalog, assertCatalogUpdate, CATALOG_URLS } from './catalog.mjs'
+import { validateCatalog, assertCatalogUpdate, CATALOG_URLS, LEGACY_GITHUB_REPO } from './catalog.mjs'
 import { validateReleaseNotes } from './release-notes.mjs'
 import { guardStablePublication } from './guard-stable-publication.mjs'
 import { readRemote } from './publish-update-control.mjs'
 import { ensurePinnedOssCatalog } from './pinned-oss-catalog.mjs'
+
+// The repository uses canonical project links. Only a pinned, pre-transfer release
+// needs its old tag URL reconstructed before the immutable notes comparison.
+export function notesForCatalog(notes, catalog) {
+  const legacy = `https://github.com/${LEGACY_GITHUB_REPO}`
+  const tagPath = `/releases/tag/v${catalog.version}`
+  if (catalog.releaseNotesUrl === `${legacy}/releases/download/v${catalog.version}/release-notes.json`
+      && notes.fullNotesUrl === `https://github.com/Primordial-Order/Tianshu-harness${tagPath}`) {
+    return { ...notes, fullNotesUrl: legacy + tagPath }
+  }
+  return notes
+}
 
 export async function main(argv = process.argv.slice(2), dependencies = {}) {
   const publish = argv.includes('--publish')
@@ -50,7 +62,8 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
   try {
     if (catalog.releaseNotesUrl) {
       if (!argv.includes('--release-notes-reviewed')) throw new Error('Release notes require publisher review before upload')
-      const notes = validateReleaseNotes(JSON.parse(readFileSync(`docs/releases/summaries/${catalog.version}.json`, 'utf8')), catalog.version)
+      const summary = validateReleaseNotes(JSON.parse(readFileSync(`docs/releases/summaries/${catalog.version}.json`, 'utf8')), catalog.version)
+      const notes = notesForCatalog(summary, catalog)
       const file = join(work, 'release-notes.json'); writeFileSync(file, JSON.stringify(notes, null, 2) + '\n')
       const existing = await read(catalog.releaseNotesUrl)
       if (existing !== undefined && JSON.stringify(validateReleaseNotes(JSON.parse(existing), catalog.version)) !== JSON.stringify(notes)) throw new Error('Immutable release notes changed')

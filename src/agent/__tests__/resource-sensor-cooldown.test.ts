@@ -76,7 +76,7 @@ describe('ResourceSensor session-boundary cooldown', () => {
       initialMemoryCooldownSamples: 3,
     })
 
-    // Cold-start ramp at +250MB/sample (the test-huiliyi37 false positive):
+    // Cold-start ramp at +250MB/sample (the test-Primordial-Order false positive):
     sensor.sampleMemory()
     sensor.sampleMemory()
     const snap = sensor.sample()

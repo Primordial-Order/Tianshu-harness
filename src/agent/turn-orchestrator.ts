@@ -366,7 +366,7 @@ const MAX_WEDGE_REPEATS = 3
  *  3000→6000 (2026-08-10 desktop 事故链): sidecar 事件循环 stall 实测峰值
  *  4375ms（TianshuData/.rivet/logs 12 条 loop-lag：2065-4375ms）。abort 若落在
  *  尖峰窗口内，3s drain 等不到 batch 提交 → 结果丢失 → 恢复时 preflight 合成
- *  "[auto-recovered] 写入已确认" 占位（test-huiliyi37 会话 55 条实证）。6s 覆盖
+ *  "[auto-recovered] 写入已确认" 占位（test-Primordial-Order 会话 55 条实证）。6s 覆盖
  *  4.4s 峰值 + 余量；wedged 工具的兜底仍是 runResumePreflightOai。 */
 const TOOL_ABORT_DRAIN_MS = 6000
 

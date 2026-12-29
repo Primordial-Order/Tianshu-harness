@@ -3,7 +3,7 @@
  * only notifies through abort signals; each capability still owns the mechanism
  * that stops its work and translates timeout reasons into public outcomes.
  *
- * 移植自 oh-my-tianshu 的 @huiliyi37/dsh-timeout（packages/util/timeout，
+ * 移植自 oh-my-tianshu 的 dsh-timeout 模块（packages/util/timeout，
  * Apache-2.0 同门）——deadline/AbortSignal.any 融合/可重挂空闲看门狗/超时
  * code 归因是任何 Node 代码的防悬挂基础件，单仓直用无需引包。
  * @module timeout
