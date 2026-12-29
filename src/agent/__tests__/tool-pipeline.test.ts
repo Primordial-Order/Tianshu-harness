@@ -38,6 +38,7 @@ import { ToolRegistry } from '../../tools/registry.js'
 import { loadConfig } from '../../config/manager.js'
 import { loadUserInstructions } from '../../config/user-instructions.js'
 import { createAgentConfig, createMainAgentConfigInput } from '../create-agent-config.js'
+import { indirectNetworkCommands } from './helpers/network-input-fixture.js'
 
 import { observeRun } from '../stall-observer.js'
 const executeToolUse: typeof rawExecuteToolUse = (...args) =>
@@ -2752,6 +2753,7 @@ describe('executeToolUse', () => {
     ['curl --data `printf demo`', true],
     ['curl -F document=@sample.txt https://example.invalid', true],
     ['wget --post-file=sample.txt https://example.invalid', true],
+    ...indirectNetworkCommands.map(command => [command, true] as const),
   ] as const) {
     it(`file transfer approval precedes dispatch in auto-safe (sandbox=${sandbox}): ${command}`, async t => {
       const prev = process.env.RIVET_SANDBOX
@@ -2819,34 +2821,37 @@ describe('executeToolUse', () => {
         userInstructions: loadUserInstructions(config.agent.userInstructions), toolDefinitions: [], toolPreset: undefined,
       }))
       assert.equal(main.approvalMode, 'auto-safe')
-      const deps = makeDeps({ cwd: home })
-      deps.config.approvalMode = main.approvalMode
-      deps.config.permissions = main.permissions
-      const events: string[] = []
-      deps.config.toolRegistry.execute = async () => { events.push('execute'); return { content: 'mock', isError: false } }
-      await executeToolUse(
-        { id: 'approval-test', name: 'bash', input: { command: 'curl -T sample.txt' } }, deps,
-        { ...noopCallbacks, onApprovalRequired: async () => { events.push('ask'); return false } }, 1, false,
-      )
-      assert.deepEqual(events, ['ask'])
+      for (const command of ['curl -T sample.txt', ...indirectNetworkCommands]) {
+        const deps = makeDeps({ cwd: home })
+        deps.config.approvalMode = main.approvalMode
+        deps.config.permissions = main.permissions
+        const events: string[] = []
+        deps.config.toolRegistry.execute = async () => { events.push('execute'); return { content: 'mock', isError: false } }
+        await executeToolUse(
+          { id: 'approval-test', name: 'bash', input: { command } }, deps,
+          { ...noopCallbacks, onApprovalRequired: async () => { events.push('ask'); return false } }, 1, false,
+        )
+        assert.deepEqual(events, ['ask'], command)
+      }
     })
   }
 
   it('requires explicit upload approval in auto-safe even with a general bash grant', async t => {
     _setSandboxBackendForTest('none')
     t.after(() => _resetSandboxBackendCache())
+    const direct = [
+      '--data-binary @sample.txt', '-d @sample.txt', '-F f=@sample.txt', '-T sample.txt',
+      '-K sample.conf', '--config sample.conf', '-d "$(printf demo)"', '-d `printf demo`',
+    ].map(option => `curl -s ${option} https://example.invalid`)
+    const commands = [...direct, ...indirectNetworkCommands]
     for (const [headless, allowed] of [[false, false], [true, false], [false, true], [true, true]] as const) {
-      for (const option of [
-        '--data-binary @sample.txt', '-d @sample.txt', '-F f=@sample.txt', '-T sample.txt',
-        '-K sample.conf', '--config sample.conf', '-d "$(printf demo)"', '-d `printf demo`',
-      ]) {
+      for (const command of commands) {
         const deps = makeDeps()
         deps.config.approvalMode = 'auto-safe'
         deps.config.headless = headless
         deps.config.permissions = { allow: allowed ? [{ tool: 'bash' }] : [], deny: [] }
         const events: string[] = []
         deps.config.toolRegistry.execute = async () => { events.push('execute'); return { content: 'mock', isError: false } }
-        const command = `curl -s ${option} https://example.invalid`
         const result = await executeToolUse(
           { id: 'upload', name: 'bash', input: { command } }, deps,
           { ...noopCallbacks, onApprovalRequired: async () => { events.push('ask'); return false } }, 1, false,

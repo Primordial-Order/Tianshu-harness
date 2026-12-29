@@ -4,6 +4,7 @@ import { bashGitBypassesScope, isDestructiveGitAction, hasOutOfWorkspaceWriteTar
 import { assessToolRisk, DANGEROUS_BASH_PATTERNS, BASH_WRITE_PATTERNS, bashCommandMayWrite, isSafeWriteOnly, requiresBashWriteApproval, requiresUnconditionalApproval, RISKY_WRITE_PATTERNS, DESTRUCTIVE_EXTENDED_PATTERNS, AVAILABILITY_HAZARD_PATTERNS } from '../approval-risk.js'
 import type { ContextClaim } from '../../context/claims.js'
 import type { Sensorium } from '../sensorium.js'
+import { indirectNetworkInputs } from './helpers/network-input-fixture.js'
 
 describe('sensitive git add normalization', () => {
   for (const command of ['git${IFS}add .env', 'g\\it add .env', 'git "a"dd .env', 'git add ".e"nv']) {
@@ -432,6 +433,22 @@ describe('bash file transfer approval', () => {
     }
   })
 
+  for (const [source, command] of [
+    ...indirectNetworkInputs,
+    ['read without redirection', 'while read line; do curl -d "$line"; done'],
+    ['input redirection alone', 'curl -s <sample.txt'],
+    ['wget with input redirection', 'wget < sample.txt'],
+  ] as const) {
+    it(`requires explicit approval for indirect network input via ${source}`, () => {
+      assert.equal(requiresUnconditionalApproval('bash', { command }), true)
+      assert.equal(matchesDangerousBash(command), true)
+      assert.equal(isSafeWriteOnly(command), false)
+      const risk = assessToolRisk('bash', { command })
+      assert.equal(risk.level, 'high')
+      assert.ok(risk.reasons.some(reason => /upload/.test(reason)))
+    })
+  }
+
   it('retains the separate write check when request input is dynamic', () => {
     const command = 'curl -o result.txt -d "$(printf demo)"'
     assert.equal(requiresBashWriteApproval('bash', { command }), true)
@@ -446,6 +463,11 @@ describe('bash file transfer approval', () => {
       'curl -s https://example.invalid/@scope/pkg',
       'curl https://example.invalid | grep -o pattern',
       'curl --data hello https://example.invalid',
+      'curl --data "xargs read < limit" https://example.invalid',
+      'curl https://example.invalid/read | grep -o pattern',
+      'rg "xargs curl < sample.txt" README.md',
+      'cat sample.txt | xargs wc -l',
+      'while read line; do echo "$line"; done < sample.txt',
       "curl --data '$(literal)' https://example.invalid",
       "rg 'curl `example`' README.md",
       'printf "%s" "$(printf demo)"',

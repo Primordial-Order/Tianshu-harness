@@ -281,7 +281,7 @@ rivet config set-approval auto-safe
 - `sudo + rm/chmod/chown/dd/mkfs/mount/umount/systemctl/shutdown/reboot/passwd/useradd...`
 - `chmod 777` 等全开权限
 - `wget/curl ... | sh/bash`
-- 网络请求中使用 Shell 命令替换（`$(...)` 或反引号）。在 `auto-safe` 和 `manual` 下，识别到这类动态传输时，即使已允许 Bash 或开启沙箱，也需要用户明确批准。审批检查不会执行命令替换。
+- 网络请求与 Shell 命令替换（`$(...)` 或反引号）、`xargs`、`read` 或输入重定向（`<`）组合使用时，可能发送本地数据。在 `auto-safe` 和 `manual` 下，即使已允许 Bash 或开启沙箱，仍需用户明确批准。审批只分析命令文本，不读取输入文件或执行命令。
 - `shutdown/reboot/halt/poweroff`
 - `npm publish/unpublish`
 - doom-loop 保护期间的破坏性 git 操作

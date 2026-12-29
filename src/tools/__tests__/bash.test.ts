@@ -5,6 +5,7 @@ import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import type { execFileSync } from 'node:child_process'
+import { indirectNetworkCommands } from '../../agent/__tests__/helpers/network-input-fixture.js'
 import { BASH_TOOL, isExecFailure, classifyBashOutcome, sanitizeEnv, __setRtkExecForTests, __rtkRewriteForTests, buildAssemblyFailureResult } from '../bash.js'
 
 describe('isExecFailure: 非零退出码 ≠ 真失败', () => {
@@ -81,11 +82,15 @@ function wait(ms: number): Promise<void> {
 
 it('bash upload guard refuses missing approval before launch', async () => {
   // Pre-aborted and no destination: this test never launches a network client.
-  for (const command of ['curl -s -T sample.txt', 'curl -s -d "$(printf demo)"', 'curl --data `printf demo`']) {
+  for (const command of [
+    'curl -s -T sample.txt', 'curl -s -d "$(printf demo)"', 'curl --data `printf demo`',
+    ...indirectNetworkCommands,
+  ]) {
     const params = {
       input: { command }, toolUseId: 'upload-guard',
       cwd: tmpdir(), abortSignal: AbortSignal.abort(),
     }
+    assert.equal(BASH_TOOL.requiresApproval(params), true, command)
     for (const approvalMode of ['auto-safe', 'manual', undefined]) {
       const result = await BASH_TOOL.execute({ ...params, approvalMode })
       assert.equal(result.isError, true, command)
