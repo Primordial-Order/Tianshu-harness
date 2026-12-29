@@ -1,3 +1,4 @@
+import { ensureReleaseRepositories, publicationBytes } from './release-origin.mjs'
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
@@ -67,11 +68,11 @@ export async function main() {
   const release = await response.json()
   const evidence = value('--evidence') ? JSON.parse(readFileSync(value('--evidence'), 'utf8')) : {}
   const out = value('--out') ?? 'release-catalog.json'
-  const previousCatalog = existsSync(out) ? JSON.parse(readFileSync(out,'utf8')) : undefined
+  const previousCatalog = existsSync(out) ? JSON.parse(await publicationBytes(out)) : undefined
   const notesFile = value('--notes') ?? `docs/releases/summaries/${manifest.version}.json`
   const releaseNotes = existsSync(notesFile) ? JSON.parse(readFileSync(notesFile,'utf8')) : undefined
   const catalog = await generateCatalog({ manifest, assets: resolve(value('--assets') ?? 'release'), revision: Number(value('--revision') ?? previousCatalog?.revision ?? 1), githubAssets: release.assets, evidence, previousCatalog, releaseNotes, atomgit: process.argv.includes('--atomgit') })
   writeCatalog(out, catalog)
   console.log(`Validated v${catalog.version}: ${catalog.artifacts.length} artifacts; unverified sources cannot be selected`)
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main().catch(error => { console.error(error.message); process.exitCode = 1 })
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) ensureReleaseRepositories().then(() => main()).catch(error => { console.error(error.message); process.exitCode = 1 })

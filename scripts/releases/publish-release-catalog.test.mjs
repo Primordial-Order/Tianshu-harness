@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { delimiter, dirname, join } from 'node:path'
 
 // scripts/releases/ -> 仓库根
@@ -23,6 +23,7 @@ function resolveBash() {
 }
 const BASH = resolveBash()
 
+const offlineOptions = folder => `--import=${pathToFileURL(join(folder, 'fixture-repositories.mjs')).href}`
 const run = (args = [], env) => {
   assert.ok(!args.includes('--publish'), '通用 runner 只允许 dry-run；发布链必须在临时仓库全 stub')
   return spawnSync(BASH, [SCRIPT, ...args], { cwd: root, encoding: 'utf8', env: env ?? process.env, windowsHide: true })
@@ -36,7 +37,7 @@ function withStubGh(body, gitBody = `if [ "$1" = ls-remote ]; then printf 'fixtu
     writeFileSync(file, `#!/usr/bin/env bash\n${script}\n`)
     try { chmodSync(file, 0o755) } catch {}
   }
-  return { website: dir.replace(/\\/g, '/'), env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}` }, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+  return { website: dir.replace(/\\/g, '/'), env: { ...process.env, NODE_OPTIONS: offlineOptions(import.meta.dirname), PATH: `${dir}${delimiter}${process.env.PATH}` }, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
 }
 
 // release 存在、isDraft 可配、资产齐（含 latest.json 三平台引用的文件名）。
@@ -166,7 +167,7 @@ test('临时仓库完整模拟：三平台后才发布 AtomGit metadata，再进
   const log = join(dir, 'calls.log')
   try {
     copy(join(root, SCRIPT), join(dir, SCRIPT))
-    for (const name of ['release-notes.mjs', 'anonymous-download.mjs', 'catalog.mjs']) {
+    for (const name of ['release-notes.mjs', 'anonymous-download.mjs', 'catalog.mjs', 'release-origin.mjs', 'update-control.mjs', 'fixture-repositories.mjs']) {
       copy(join(root, 'scripts/releases', name), join(dir, 'scripts/releases', name))
     }
     copy(join(root, 'latest.json'), join(dir, 'latest.json'))
@@ -187,7 +188,7 @@ test('临时仓库完整模拟：三平台后才发布 AtomGit metadata，再进
       const file = join(bin, name); writeFileSync(file, `#!/usr/bin/env bash\n${body}\n`)
       try { chmodSync(file, 0o755) } catch {}
     }
-    const result = spawnSync(BASH, [SCRIPT, '--publish', '--no-commit', '--website', dir], { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, RELEASE_TEST_LOG: log, RELEASE_TEST_VERSION: manifest.version } })
+    const result = spawnSync(BASH, [SCRIPT, '--publish', '--no-commit', '--website', dir], { cwd: dir, encoding: 'utf8', windowsHide: true, env: { ...process.env, NODE_OPTIONS: offlineOptions(join(dir, 'scripts/releases')), PATH: `${bin}${delimiter}${process.env.PATH}`, RELEASE_TEST_LOG: log, RELEASE_TEST_VERSION: manifest.version } })
     assert.equal(result.status, 0, result.stderr)
     assert.match(result.stdout, /OSS-pin/, 'wrapper 后置检查必须覆盖版本固定 OSS catalog')
     const calls = readFileSync(log, 'utf8').trim().split('\n')

@@ -290,7 +290,7 @@ export function buildLandlockCommand(
   ].join(' ')
 }
 
-const LANDLOCK_PACKAGE = '@huiliyi37/node-addon-landlock-run'
+const LANDLOCK_PACKAGE = '@deepseek-ai/node-addon-landlock-run'
 
 /** Landlock 探测结果缓存：probe 是 spawnSync 短命子进程，进程内只跑一次。 */
 let _landlockUsable: boolean | null = null

@@ -72,3 +72,35 @@ test('generator CLI refuses a revision change before overwriting the pinned root
   assert.match(result.stderr, /immutable/)
   assert.deepEqual(readFileSync(join(root, 'release-catalog.json')), f.catalogBytes)
 })
+
+test('a pinned mirror in a later checkout validates offline without trusting it for other releases', async () => {
+  const { ATOMGIT_REPO, validateCatalog } = await import('./catalog.mjs')
+  const f = fixture(), asset = f.catalog.artifacts[0]
+  asset.sources.atomgit = { ...asset.sources.github, anonymous: true,
+    url: `https://api.atomgit.com/api/v5/repos/next-mirror/Tianshu-harness/releases/v${f.catalog.version}/attach_files/${asset.fileName}/download` }
+  f.catalogBytes = Buffer.from(JSON.stringify(f.catalog))
+  assert.throws(() => validateWorkspaceMetadata(f), /immutable/)
+  f.control.stable.catalogSha256 = digest(f.catalogBytes)
+  assert.doesNotThrow(() => validateWorkspaceMetadata(f))
+  assert.notEqual(ATOMGIT_REPO, 'next-mirror/Tianshu-harness')
+  assert.throws(() => validateCatalog(f.catalog), /AtomGit release path/)
+})
+
+test('the organization copy is accepted only offline and only under its original pin', async t => {
+  const { bindPublishedCatalog, publishedSHA, workspaceSHA } = await import('./release-origin.mjs')
+  const { assertPinnedCatalog } = await import('./update-control.mjs')
+  const root = new URL('../../', import.meta.url)
+  const control = JSON.parse(readFileSync(new URL('update-control.json', root)))
+  if (control.stable.version !== '3.37.4') return t.skip('Historical checkout has advanced')
+  const manifest = JSON.parse(readFileSync(new URL('latest.json', root)))
+  const catalogBytes = readFileSync(new URL('release-catalog.json', root))
+  const value = { packageVersion: '3.37.9', manifest, catalogBytes, control }
+  assert.equal(digest(catalogBytes), workspaceSHA)
+  assert.equal(control.stable.catalogSha256, publishedSHA)
+  assert.equal(validateWorkspaceMetadata(value).platforms, 3)
+  assert.throws(() => assertPinnedCatalog(control, catalogBytes), /immutable/)
+  assert.throws(() => bindPublishedCatalog(catalogBytes), /hash mismatch/)
+  assert.throws(() => validateWorkspaceMetadata({ ...value, catalogBytes: Buffer.concat([catalogBytes, Buffer.from(' ')]) }), /immutable/)
+  control.stable.catalogSha256 = workspaceSHA
+  assert.throws(() => validateWorkspaceMetadata(value), /immutable/)
+})

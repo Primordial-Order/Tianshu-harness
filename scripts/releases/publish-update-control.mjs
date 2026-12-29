@@ -1,10 +1,11 @@
+import { ensureReleaseRepositories, publicationBytes, publishedSHA } from './release-origin.mjs'
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { validateCatalog, CATALOG_URLS } from './catalog.mjs'
 import { CONTROL_URLS, CONTROL_LIMIT, digest, canonical, validateControl, chooseControl, transition } from './update-control.mjs'
-import { ATOMGIT_GIT_URL, assertAnonymousProof, atomgitDownloadURL, probeAtomgitTag, verifyAnonymousDownload } from './anonymous-download.mjs'
+import { atomgitGitURL, assertAnonymousProof, atomgitDownloadURL, probeAtomgitTag, verifyAnonymousDownload } from './anonymous-download.mjs'
 import { ensurePinnedOssCatalog } from './pinned-oss-catalog.mjs'
 
 const REPO = 'Primordial-Order/Tianshu-harness'
@@ -83,7 +84,7 @@ export async function verifyPromotionReadiness(release, { catalogBytes, request 
   const check = async (platform, name, url, run) => {
     try { return await run() } catch (error) { add(platform, name, url, reason(error)); return undefined }
   }
-  const tag = `v${catalog.version}`, tagEndpoint = `${ATOMGIT_GIT_URL}#refs/tags/${tag}`
+  const tag = `v${catalog.version}`, tagEndpoint = `${atomgitGitURL()}#refs/tags/${tag}`
   try {
     const hit = await probeTag(tag)
     if (!String(hit).trim()) add('all', 'atomgit-tag', tagEndpoint, 'version tag is missing')
@@ -174,7 +175,7 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
   const controls = remote.filter(Boolean).map(b => validateControl(JSON.parse(b)))
   const local = existsSync(controlPath) ? validateControl(jsonFile(controlPath)) : undefined
   let current = controls.length ? chooseControl(controls, local) : local
-  const catalogPath = arg('--catalog') ?? 'release-catalog.json', catalogBytes = readFileSync(catalogPath), catalog = validateCatalog(JSON.parse(catalogBytes))
+  const catalogPath = arg('--catalog') ?? 'release-catalog.json', catalogBytes = await publicationBytes(catalogPath), catalog = validateCatalog(JSON.parse(catalogBytes))
   const evidence = arg('--acceptance') ? jsonFile(arg('--acceptance')) : undefined
   const platforms = arg('--platforms')?.split(',').filter(Boolean)
   const request = { operation, catalogSha256: digest(catalogBytes), evidence, platforms, percentage: arg('--percentage') === undefined ? 0 : Number(arg('--percentage')) }
@@ -198,8 +199,17 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
   let legacyOssBytes
   if (operation === 'promote') {
     if (!argv.includes('--release-notes-reviewed')) throw new Error('Promotion requires reviewed release notes')
-    if (digest(readFileSync('release-catalog.json')) !== digest(catalogBytes) || jsonFile('latest.json').version !== catalog.version) throw new Error('Promotion requires matching root catalog and latest manifest')
-    legacyOssBytes = buildLegacyOssManifest(jsonFile('latest.json'), catalog)
+    if (digest(await publicationBytes('release-catalog.json')) !== digest(catalogBytes) || jsonFile('latest.json').version !== catalog.version) throw new Error('Promotion requires matching root catalog and latest manifest')
+    const manifest = jsonFile('latest.json')
+    if (digest(catalogBytes) === publishedSHA) {
+      // A retry must compare against the exact historical GitHub manifest.
+      for (const asset of catalog.artifacts.filter(a => a.purpose === 'update')) {
+        const entry = manifest.platforms?.[asset.platform]
+        if (entry?.url === githubAssetURL(catalog.version, asset.fileName)) entry.url = asset.sources.github.url
+      }
+      if (digest(JSON.stringify(manifest, null, 2) + '\n') !== 'f0ec35ca06ac8cccb470850747aa6c5998fc69625847d4d4a1395e4cf02ebf3a') throw new Error('Historical manifest mismatch')
+    }
+    legacyOssBytes = buildLegacyOssManifest(manifest, catalog)
     await readiness(next.stable, { catalogBytes, request: fetcher, verifyDownload: dependencies.verifyDownload, probeTag: dependencies.probeTag })
   }
   const before = await Promise.all([...CATALOG_URLS, `https://github.com/${REPO}/releases/latest/download/latest.json`, 'https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/latest.json'].map(url => readRemote(url, fetcher)))
@@ -251,4 +261,4 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
   saveFile(controlPath, next)
   console.log(`Confirmed control revision ${next.revision} on both sources`)
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main().catch(error => { console.error(error.message); process.exitCode = 1 })
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) ensureReleaseRepositories().then(() => main()).catch(error => { console.error(error.message); process.exitCode = 1 })

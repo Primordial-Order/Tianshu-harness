@@ -1,10 +1,11 @@
+import { ensureReleaseRepositories, publicationBytes } from './release-origin.mjs'
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { sha256 } from './generate-catalog.mjs'
 import { validateCatalog } from './catalog.mjs'
-import { ATOMGIT_API_BASE as BASE, assertAnonymousProof, atomgitDownloadURL, probeAtomgitTag, verifyAnonymousDownload } from './anonymous-download.mjs'
+import { atomgitAPIBase, assertAnonymousProof, atomgitDownloadURL, probeAtomgitTag, verifyAnonymousDownload } from './anonymous-download.mjs'
 
 export const downloadURL = atomgitDownloadURL
 
@@ -43,7 +44,7 @@ function credential() {
 }
 export function atomgitClient(token, request = fetch) {
   return async (path, options = {}) => {
-    const url = new URL(`${BASE}${path}`); url.searchParams.set('access_token', token)
+    const url = new URL(`${atomgitAPIBase()}${path}`); url.searchParams.set('access_token', token)
     const response = await request(url, { ...options, signal: AbortSignal.timeout(30000) })
     if (!response.ok) { const e = new Error(`AtomGit API failed: HTTP ${response.status}`); e.status = response.status; throw e }
     return response.json()
@@ -113,7 +114,8 @@ async function main() {
   const arg = name => { const i = process.argv.indexOf(name); return i === -1 ? undefined : process.argv[i+1] }
   const assets = resolve(arg('--assets') ?? 'release')
   const catalogPath = arg('--catalog') ?? 'release-catalog.json'
-  const catalog = validateCatalog(JSON.parse(readFileSync(catalogPath, 'utf8')))
+  const catalogBytes = await publicationBytes(catalogPath)
+  const catalog = validateCatalog(JSON.parse(catalogBytes))
   if (process.argv.includes('--metadata-only')) {
     if (process.argv.includes('--assets-only')) throw staged('Choose assets-only or metadata-only', 'arguments')
     const manifest = atomgitManifest(catalog)
@@ -121,7 +123,7 @@ async function main() {
     const token = credential(); if (!token) { const error = new Error('AtomGit credential unavailable'); error.code='CREDENTIAL_UNAVAILABLE'; throw error }
     const api = atomgitClient(token)
     await ensureRelease(api, `v${catalog.version}`, catalog.notes)
-    await publishMetadata(api, `v${catalog.version}`, assets, catalog, fetch, readFileSync(catalogPath))
+    await publishMetadata(api, `v${catalog.version}`, assets, catalog, fetch, catalogBytes)
     await markLatest(api, `v${catalog.version}`)
     console.log(`Published AtomGit metadata: v${catalog.version}`); return
   }
@@ -147,7 +149,7 @@ async function main() {
   if (await markLatest(api, tag)) console.log(`Marked ${tag} as latest release on AtomGit`)
   console.log(`Uploaded ${target.platform} assets to AtomGit: ${target.fileName}`)
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main().catch(error => {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) ensureReleaseRepositories().then(() => main()).catch(error => {
   // HTTP errors can contain credential-bearing upload URLs. Never echo raw transport errors.
   // 例外：脚本自造的错误（带 pubStage）与 API 状态错误（message 只有 "AtomGit API failed: HTTP nnn"）
   // ——文案不含 URL 与 token，是唯一可诊断信号；否则失败永远是同一句黑盒提示。

@@ -30,7 +30,7 @@ const mutations = [
 for (const [name, filename, before, after, expected] of mutations) {
   const folder = mkdtempSync(join(tmpdir(), 'tianshu-control-defects-'))
   try {
-    for (const file of ['anonymous-download.mjs', 'pinned-oss-catalog.mjs', 'update-control.mjs', 'catalog.mjs', 'update-control.test.mjs', 'publish-update-control.mjs', 'report-routing.mjs', 'guard-stable-publication.mjs']) copyFileSync(new URL(file, import.meta.url), join(folder, file))
+    for (const file of ['release-origin.mjs', 'fixture-repositories.mjs', 'anonymous-download.mjs', 'pinned-oss-catalog.mjs', 'update-control.mjs', 'catalog.mjs', 'update-control.test.mjs', 'publish-update-control.mjs', 'report-routing.mjs', 'guard-stable-publication.mjs']) copyFileSync(new URL(file, import.meta.url), join(folder, file))
     const shellName = join(folder, 'upload-update-to-oss.sh')
     const legacyPublisher = new URL('../upload-update-to-oss.sh', import.meta.url)
     if (existsSync(legacyPublisher)) copyFileSync(legacyPublisher, shellName)

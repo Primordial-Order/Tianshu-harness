@@ -2,14 +2,22 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { compareVersion, validateCatalog } from './catalog.mjs'
-import { assertPinnedCatalog, canonical, validateControl } from './update-control.mjs'
+import { bindPublishedCatalog, mirrorRepository, publishedSHA, workspaceCatalog, workspaceSHA } from './release-origin.mjs'
+import { assertPinnedCatalog, canonical, digest, validateControl } from './update-control.mjs'
 
 /** Root metadata describes the stable channel; development packages may be ahead. */
 export function validateWorkspaceMetadata({ packageVersion, manifest, catalogBytes, control }) {
   validateControl(control)
-  const catalog = validateCatalog(JSON.parse(catalogBytes))
+  const catalog = JSON.parse(catalogBytes)
   if (catalog.version !== control.stable.version) throw new Error('Root catalog must describe the controlled stable release')
-  assertPinnedCatalog(control, catalogBytes)
+  // Only the public checkout has a distinct pin. Publication still checks the original bytes.
+  const hash = digest(catalogBytes)
+  const pin = hash === workspaceSHA ? publishedSHA : hash
+  if (pin !== control.stable.catalogSha256) throw new Error('Controlled catalog bytes are immutable')
+  if (hash === publishedSHA) bindPublishedCatalog(catalogBytes)
+  // In an offline checkout the local control pin authenticates the mirror for
+  // this file alone. Do not change the publisher's repository configuration.
+  validateCatalog(catalog, { atomgit: mirrorRepository(catalog) })
   if (manifest.version !== catalog.version) throw new Error('Stable manifest/catalog versions differ; keep candidates outside the root')
   if (compareVersion(packageVersion, catalog.version) < 0) throw new Error('Package version is behind the stable release')
   const updates = catalog.artifacts.filter(a => a.purpose === 'update')
@@ -44,7 +52,17 @@ export function writeCatalog(file, catalog, root = process.cwd()) {
       const existing = readFileSync(file)
       if (canonical(JSON.parse(existing)) === canonical(catalog)) bytes = existing
     }
+    if (digest(bytes) === workspaceSHA && control.stable.catalogSha256 === publishedSHA) {
+      if (existsSync(file) && readFileSync(file).equals(bytes)) return bytes
+      throw new Error('Cannot replace the published catalog with workspace bytes')
+    }
     assertPinnedCatalog(control, bytes)
+    if (digest(bytes) === publishedSHA) {
+      const projected = workspaceCatalog(catalog)
+      if (digest(projected) !== workspaceSHA) throw new Error('Historical workspace projection mismatch')
+      writeFileSync(file, projected)
+      return bytes
+    }
   }
   writeFileSync(file, bytes)
   return bytes

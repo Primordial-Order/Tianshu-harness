@@ -2,6 +2,14 @@
 
 `catalog.mjs` defines schema version 1 and source validation. The website keeps a byte-identical copy; desktop coordination remains private. Catalog revisions may change availability, but a version/platform/purpose must keep the same package bytes and updater signature. macOS installation DMGs and update archives are different artifacts.
 
+## Repository transfer and immutable downloads
+
+The public v3.37.4 checkout uses organization GitHub URLs and retains OSS downloads. Its `release-catalog.json` is a local view of the historical release. The versioned catalog used by installed clients also includes the original AtomGit routes. Both files have exact, distinct SHA-256 pins in `release-origin.mjs`. Only the published bytes match `update-control.json`. Never upload the checkout copy by hand.
+
+The release CLIs read the original from local Git history or either versioned OSS/GitHub endpoint. They verify its digest before using its repository names and stage the original bytes for publication. CLI installation, CLI updates and offline workspace checks do not depend on this lookup. When using `catalog.mjs` separately, initialize `configureReleaseRepositories` from trusted deployment configuration before reading pre-transfer or AtomGit URLs. In Node, `await ensureReleaseRepositories()` in `release-origin.mjs` does that automatically using the pinned release.
+
+New releases use the organization GitHub repository. The external mirror still requires its registered API namespace. Keep candidate files outside the checkout root and review the mirror namespace before committing a new stable catalog. Never change a published digest to reflect a repository rename.
+
 ## Release body installation preamble (mandatory)
 
 Every release body must lead with the cross-platform installation guide. It lives in a single source, `docs/releases/install-preamble.md`, and is composed into the body — never hand-written per release:

@@ -13,4 +13,5 @@
 # 该缺陷长期不可见的原因是 windows-smoke 在更早的用例就中止，从未跑到这条测试。
 #
 # 新增「字节被摘要锁定」的文件时，在这里加一行并说明锁它的消费者。
+# v3.37.4 的组织地址副本另由 scripts/releases/release-origin.mjs 固定摘要，发布仍使用原件。
 release-catalog.json -text

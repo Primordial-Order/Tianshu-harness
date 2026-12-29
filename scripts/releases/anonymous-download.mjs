@@ -2,15 +2,19 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { ATOMGIT_REPO } from './catalog.mjs'
 
-export const ATOMGIT_GIT_URL = `https://atomgit.com/${ATOMGIT_REPO}.git`
-export const ATOMGIT_API_BASE = `https://api.atomgit.com/api/v5/repos/${ATOMGIT_REPO}`
+function mirrorRepo() {
+  if (!ATOMGIT_REPO) throw new Error('AtomGit repository has not been verified')
+  return ATOMGIT_REPO
+}
+export const atomgitGitURL = () => `https://atomgit.com/${mirrorRepo()}.git`
+export const atomgitAPIBase = () => `https://api.atomgit.com/api/v5/repos/${mirrorRepo()}`
 const RANGE_LIMIT = 1024
 const COLLECT_LIMIT = 256 * 1024
 
-export const atomgitDownloadURL = (tag, name) => `${ATOMGIT_API_BASE}/releases/${encodeURIComponent(tag)}/attach_files/${encodeURIComponent(name)}/download`
+export const atomgitDownloadURL = (tag, name) => `${atomgitAPIBase()}/releases/${encodeURIComponent(tag)}/attach_files/${encodeURIComponent(name)}/download`
 
 export function probeAtomgitTag(tag) {
-  return execFileSync('git', ['ls-remote', '--tags', ATOMGIT_GIT_URL, `refs/tags/${tag}`], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, stdio: ['ignore', 'pipe', 'ignore'], timeout: 30000, windowsHide: true }).toString()
+  return execFileSync('git', ['ls-remote', '--tags', atomgitGitURL(), `refs/tags/${tag}`], { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, stdio: ['ignore', 'pipe', 'ignore'], timeout: 30000, windowsHide: true }).toString()
 }
 
 function stableURL(value) {

@@ -1,3 +1,4 @@
+import { ensureReleaseRepositories, publicationBytes } from './release-origin.mjs'
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -27,7 +28,7 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
   const read = dependencies.read ?? (url => readRemote(url, fetcher))
   const run = dependencies.run ?? ((cmd, args, options = {}) => execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...options, windowsHide: true }))
   const log = dependencies.log ?? console.log
-  const catalogBytes = readFileSync('release-catalog.json')
+  const catalogBytes = await publicationBytes('release-catalog.json')
   const catalog = validateCatalog(JSON.parse(catalogBytes))
   await guardStablePublication(catalog.version, catalogBytes, fetcher)
   const manifest = JSON.parse(readFileSync('latest.json', 'utf8'))
@@ -47,19 +48,22 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
   const github = `https://github.com/Primordial-Order/Tianshu-harness/releases/download/v${catalog.version}/release-catalog.json`
   await existingCatalog(github)
   await existingCatalog(CATALOG_URLS[0])
-  const pinned = await ensurePinnedOssCatalog({
-    version: catalog.version,
-    catalogBytes,
-    publish,
-    read,
-    upload: ({ object }) => run(process.env.OSSUTIL_BIN ?? 'ossutil', ['cp', 'release-catalog.json', object, '--meta', 'Cache-Control:no-cache', '-f']),
-  })
-  if (!publish) {
-    log(`Dry run: publish v${catalog.version} catalog to GitHub/OSS and dispatch website refresh. Version-pinned OSS catalog: ${pinned.status}. Legacy endpoint remains unchanged unless --enable-legacy-atomgit is supplied.`)
-    return pinned
-  }
   const work = mkdtempSync(join(tmpdir(), 'tianshu-routing-'))
   try {
+    // Stage the exact bytes that passed validation for all three uploads.
+    const catalogFile = join(work, 'release-catalog.json')
+    if (publish) writeFileSync(catalogFile, catalogBytes)
+    const pinned = await ensurePinnedOssCatalog({
+      version: catalog.version,
+      catalogBytes,
+      publish,
+      read,
+      upload: ({ object }) => run(process.env.OSSUTIL_BIN ?? 'ossutil', ['cp', catalogFile, object, '--meta', 'Cache-Control:no-cache', '-f']),
+    })
+    if (!publish) {
+      log(`Dry run: publish v${catalog.version} catalog to GitHub/OSS and dispatch website refresh. Version-pinned OSS catalog: ${pinned.status}. Legacy endpoint remains unchanged unless --enable-legacy-atomgit is supplied.`)
+      return pinned
+    }
     if (catalog.releaseNotesUrl) {
       if (!argv.includes('--release-notes-reviewed')) throw new Error('Release notes require publisher review before upload')
       const summary = validateReleaseNotes(JSON.parse(readFileSync(`docs/releases/summaries/${catalog.version}.json`, 'utf8')), catalog.version)
@@ -70,8 +74,8 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
       if (existing === undefined) run('gh', ['release', 'upload', `v${catalog.version}`, file, '--repo', 'Primordial-Order/Tianshu-harness'])
       run(process.env.OSSUTIL_BIN ?? 'ossutil', ['cp', file, `oss://tianshu-update/tianshu/v${catalog.version}/release-notes.json`, '-f'])
     }
-    run('gh', ['release', 'upload', `v${catalog.version}`, 'release-catalog.json', '--repo', 'Primordial-Order/Tianshu-harness', '--clobber'])
-    run(process.env.OSSUTIL_BIN ?? 'ossutil', ['cp', 'release-catalog.json', 'oss://tianshu-update/tianshu/release-catalog.json', '--meta', 'Cache-Control:no-cache', '-f'])
+    run('gh', ['release', 'upload', `v${catalog.version}`, catalogFile, '--repo', 'Primordial-Order/Tianshu-harness', '--clobber'])
+    run(process.env.OSSUTIL_BIN ?? 'ossutil', ['cp', catalogFile, 'oss://tianshu-update/tianshu/release-catalog.json', '--meta', 'Cache-Control:no-cache', '-f'])
     if (argv.includes('--enable-legacy-atomgit')) {
       const legacy = structuredClone(manifest)
       for (const [platform, p] of Object.entries(legacy.platforms)) {
@@ -94,7 +98,7 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
   } finally { rmSync(work, { recursive: true, force: true }) }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main().catch(error => {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) ensureReleaseRepositories().then(() => main()).catch(error => {
   console.error(`Routing publication incomplete; retry checks existing metadata first. ${error.message}`)
   process.exitCode = 1
 })

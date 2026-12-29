@@ -25,7 +25,12 @@ const GITHUB_BASE = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`
 // 拒绝其他文件名。防止 Worker 被当通用 GitHub 代理盗用。
 // tianshu-runtime-*：VS Code 插件 E2 ②级自举包（.tar.gz + .sha256 校验文件）。
 // AppImage 自 3.16 起进入 Linux 线资产（2026-09-13 补入白名单）。
-const ASSET_NAME_PATTERN = /^(Tianshu_.+\.(exe|exe\.sig|msi|msi\.sig|app\.tar\.gz|app\.tar\.gz\.sig|dmg|appimage|appimage\.sig)|tianshu-runtime-.+\.tar\.gz(\.sha256)?)$/i
+const ASSET_NAME_PATTERN = /^(Tianshu_[\w.+-]+\.(exe|exe\.sig|msi|msi\.sig|app\.tar\.gz|app\.tar\.gz\.sig|dmg|appimage|appimage\.sig)|tianshu-runtime-[\w.+-]+\.tar\.gz(\.sha256)?)$/i
+
+function allowedAsset(tag, assetName) {
+  // VS Code 自举使用 runtime-v<version>，桌面更新使用 v<version>。
+  return /^(runtime-)?v\d+\.\d+\.\d+([-+][\w.+-]+)?$/.test(tag) && ASSET_NAME_PATTERN.test(assetName)
+}
 
 // Cloudflare 边缘缓存时长。release 资产不可变 (每个 tag 的文件内容固定),
 // 可以放心长缓存; latest.json 走短缓存 (它随最新 release 切换而变)。
@@ -69,7 +74,7 @@ export default {
     const m = path.match(/^\/tianshu\/releases\/download\/([^/]+)\/(.+)$/)
     if (m) {
       const [, tag, assetName] = m
-      if (!ASSET_NAME_PATTERN.test(assetName)) {
+      if (!allowedAsset(tag, assetName)) {
         return new Response('asset not allowed\n', { status: 403 })
       }
       return proxyAndCache(`${GITHUB_BASE}/releases/download/${tag}/${assetName}`, request, ctx, CACHE_LONG, 'application/octet-stream')
@@ -93,13 +98,18 @@ async function proxyManifest(targetUrl, origin) {
     if (!upstream.ok) {
       return new Response(`upstream ${upstream.status}\n`, { status: upstream.status })
     }
-    const text = await upstream.text()
-    // 已发布的旧清单保留迁移前的地址，实际拉取始终走组织仓库。
-    const mirror = `${origin}/tianshu/releases/download/`
-    const rewritten = text
-      .replaceAll(`${GITHUB_BASE}/releases/download/`, mirror)
-      .replaceAll(`https://github.com/huiliyi37/${GITHUB_REPO}/releases/download/`, mirror)
-    return new Response(rewritten, {
+    const manifest = await upstream.json()
+    // 组织仓库发布的旧清单可能含迁移前的 owner。只取匹配版本的 tag 和文件名，
+    // 不把清单中的 owner 用于上游请求，也不改动说明、签名等字段。
+    for (const entry of Object.values(manifest.platforms ?? {})) {
+      if (typeof entry?.url !== 'string') continue
+      const match = entry.url.match(/^https:\/\/github\.com\/[\w-]+\/([^/]+)\/releases\/download\/([^/]+)\/([^/]+)$/)
+      if (!match) continue
+      const [, repo, tag, assetName] = match
+      if (repo !== GITHUB_REPO || tag !== `v${manifest.version}` || !allowedAsset(tag, assetName)) continue
+      entry.url = `${origin}/tianshu/releases/download/${tag}/${assetName}`
+    }
+    return new Response(JSON.stringify(manifest), {
       status: 200,
       headers: {
         'Cache-Control': CACHE_SHORT,

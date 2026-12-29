@@ -3,10 +3,16 @@ export const CATALOG_URLS = [
   'https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/release-catalog.json',
   'https://github.com/Primordial-Order/Tianshu-harness/releases/latest/download/release-catalog.json',
 ]
-// These external coordinates are independent of the current GitHub organization.
-// The mirror still serves production downloads. Old catalogs are pinned byte-for-byte.
-export const ATOMGIT_REPO = 'huiliyi37/Tianshu-harness'
-export const LEGACY_GITHUB_REPO = 'huiliyi37/Tianshu-harness'
+// Pre-transfer repositories must come from a trusted release configuration.
+// Fresh catalogs use the organization on GitHub.
+export let ATOMGIT_REPO, LEGACY_GITHUB_REPO
+export function configureReleaseRepositories({ github, atomgit }) {
+  for (const repo of [github, atomgit]) {
+    if (!/^[\w-]+\/Tianshu-harness$/.test(repo)) throw new Error('Invalid release repository')
+  }
+  LEGACY_GITHUB_REPO = github
+  ATOMGIT_REPO = atomgit
+}
 export const SOURCE_IDS = ['atomgit', 'github', 'oss']
 export function stableVersion(version) {
   return typeof version === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version) && version.split('.').every(n => Number.isSafeInteger(Number(n)))
@@ -17,19 +23,22 @@ export function compareVersion(a, b) {
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i] ? 1 : -1
   return 0
 }
-export function sourceURL(source, raw) {
+export function sourceURL(source, raw, { atomgit = ATOMGIT_REPO } = {}) {
   const url = new URL(raw)
   if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash || url.search) throw new Error('Download URL must be a stable public HTTPS entry')
   const allowed = { atomgit: ['api.atomgit.com', 'atomgit.com', 'gitcode.com'], github: ['github.com'], oss: ['tianshu-update.oss-cn-hangzhou.aliyuncs.com'] }
   if (!allowed[source]?.includes(url.hostname)) throw new Error('Unexpected download source host')
   // Pinned catalogs from before the transfer still contain the former owner.
   if (source === 'github' && !url.pathname.startsWith('/Primordial-Order/Tianshu-harness/releases/download/')
-    && !url.pathname.startsWith(`/${LEGACY_GITHUB_REPO}/releases/download/`)) throw new Error('Unexpected GitHub release path')
-  if (source === 'atomgit' && !url.pathname.includes(`/${ATOMGIT_REPO}/`)) throw new Error('Unexpected AtomGit release path')
+    && !(LEGACY_GITHUB_REPO && url.pathname.startsWith(`/${LEGACY_GITHUB_REPO}/releases/download/`))) throw new Error('Unexpected GitHub release path')
+  if (source === 'atomgit') {
+    const prefix = url.hostname === 'api.atomgit.com' ? '/api/v5/repos/' : '/'
+    if (!atomgit || !url.pathname.startsWith(`${prefix}${atomgit}/`)) throw new Error('Unexpected AtomGit release path')
+  }
   if (source === 'oss' && !url.pathname.startsWith('/tianshu/v')) throw new Error('Unexpected OSS release path')
   return url.href
 }
-export function validateCatalog(value) {
+export function validateCatalog(value, repositories) {
   if (!value || value.schemaVersion !== 1 || !stableVersion(value.version) || !Number.isSafeInteger(value.revision) || value.revision < 1 || !Number.isFinite(Date.parse(value.publishedAt)) || !Array.isArray(value.artifacts) || !value.artifacts.length || value.artifacts.length > 32) throw new Error('Invalid release catalog')
   if (value.releaseNotesUrl !== undefined) { sourceURL('github', value.releaseNotesUrl); if (!new URL(value.releaseNotesUrl).pathname.endsWith(`/v${value.version}/release-notes.json`)) throw new Error('Release notes version mismatch') }
   const identities = new Set()
@@ -45,7 +54,7 @@ export function validateCatalog(value) {
     if (!asset.sources || !Object.keys(asset.sources).length) throw new Error('Artifact has no sources')
     for (const [source, entry] of Object.entries(asset.sources)) {
       if (!SOURCE_IDS.includes(source) || typeof entry?.verified !== 'boolean') throw new Error('Invalid source verification')
-      sourceURL(source, entry.url)
+      sourceURL(source, entry.url, repositories)
       const path = new URL(entry.url).pathname
       const expected = source === 'atomgit' ? `/releases/v${value.version}/attach_files/${asset.fileName}/download` : `/v${value.version}/${asset.fileName}`
       if (!path.endsWith(expected)) throw new Error('Source URL does not identify the catalog artifact')

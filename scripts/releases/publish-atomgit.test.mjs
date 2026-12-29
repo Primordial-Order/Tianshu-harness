@@ -1,3 +1,4 @@
+import './fixture-repositories.mjs'
 /**
  * AtomGit 发布回归：预签名 PUT 长度、Range 判存、不可变冲突，以及上传前后统一的匿名全量验证。
  * 所有网络均由 request 注入，测试不会访问真实发布端点。
@@ -117,7 +118,7 @@ test('metadata-only 默认 dry run 展示全部平台且不要求本地安装包
   const dir=mkdtempSync(join(tmpdir(),'atomgit-dry-run-'))
   try {
     const path=join(dir,'catalog.json');writeFileSync(path,JSON.stringify(metadataFixture()))
-    const result=spawnSync(process.execPath,[join(import.meta.dirname,'publish-atomgit.mjs'),'--metadata-only','--catalog',path,'--assets',join(dir,'missing-assets')],{encoding:'utf8',timeout:5000,windowsHide:true})
+    const result=spawnSync(process.execPath,['--import',new URL('./fixture-repositories.mjs',import.meta.url).href,join(import.meta.dirname,'publish-atomgit.mjs'),'--metadata-only','--catalog',path,'--assets',join(dir,'missing-assets')],{encoding:'utf8',timeout:5000,windowsHide:true})
     assert.equal(result.status,0,result.stderr)
     assert.match(result.stdout,/Dry run:.*windows-x86_64, darwin-aarch64/)
     assert.deepEqual(readdirSync(dir),['catalog.json'])
