@@ -14,8 +14,8 @@ const SAMPLE = `# Contributors ✨
 
 | 贡献者 | 贡献 | PR |
 |--------|------|-----|
-| **alice** | 修了 A 与 B | [#1](https://github.com/huiliyi37/Tianshu-harness/pull/1), [#2](https://github.com/huiliyi37/Tianshu-harness/pull/2) |
-| **bob** | 重写 C | [#3](https://github.com/huiliyi37/Tianshu-harness/pull/3) |
+| **alice** | 修了 A 与 B | [#1](https://github.com/Primordial-Order/Tianshu-harness/pull/1), [#2](https://github.com/Primordial-Order/Tianshu-harness/pull/2) |
+| **bob** | 重写 C | [#3](https://github.com/Primordial-Order/Tianshu-harness/pull/3) |
 
 页脚说明：本文件由脚本维护。
 `

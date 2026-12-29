@@ -15,7 +15,7 @@ const catalog = () => ({ version: '3.30.0', artifacts: ['darwin-aarch64', 'windo
 const evidence = () => ({ version: '3.30.0', platforms: Object.fromEntries(catalog().artifacts.map(a => [a.platform, { sha256: a.sha256, passed: true, checkedAt: '2026-10-09T00:00:00Z', conclusion: 'Installed signed package on a real test machine', realSignedUpgrade: true }])) })
 const promotionPlatforms = ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64']
 const atomgitURL = (version, name) => `https://api.atomgit.com/api/v5/repos/huiliyi37/Tianshu-harness/releases/v${version}/attach_files/${name}/download`
-const githubURL = (version, name) => `https://github.com/huiliyi37/Tianshu-harness/releases/download/v${version}/${name}`
+const githubURL = (version, name) => `https://github.com/Primordial-Order/Tianshu-harness/releases/download/v${version}/${name}`
 const ossURL = (version, name) => `https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/v${version}/${name}`
 function promotionFixture(version = '3.30.0') {
   const remote = new Map(), calls = [], artifacts = [], packageURLs = {}
@@ -292,7 +292,7 @@ test('failed promotion readiness creates no transaction and calls no remote writ
 })
 test('promotion publishes an OSS-routed legacy manifest after package readiness', async () => {
   const f = controlFixture(), dir = mkdtempSync(join(tmpdir(), 'tianshu-legacy-promote-')), oldCwd = process.cwd(), oldLog = console.log
-  const githubLatest = `https://github.com/huiliyi37/Tianshu-harness/releases/latest/download/latest.json`
+  const githubLatest = `https://github.com/Primordial-Order/Tianshu-harness/releases/latest/download/latest.json`
   const ossLatest = 'https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/latest.json'
   const remote = new Map([...f.stable.remote, ...f.candidate.remote])
   const currentControl = Buffer.from(canonical(f.control) + '\n')
@@ -350,7 +350,7 @@ test('emergency pause and revoke never invoke the new promotion readiness gate',
 test('production dry run validates prerelease and creates no files or remote writes', async () => {
   const makeCatalog = version => ({ schemaVersion:1, revision:1, version, publishedAt:'2026-10-09T00:00:00Z', artifacts:['windows-x86_64','darwin-aarch64'].map(platform => {
     const fileName=`Tianshu_${version}_${platform.startsWith('windows') ? 'x64-setup.exe' : 'aarch64.app.tar.gz'}`
-    return {platform,purpose:'update',fileName,size:100,sha256:'c'.repeat(64),signature:'test-signature',sources:{github:{url:`https://github.com/huiliyi37/Tianshu-harness/releases/download/v${version}/${fileName}`,verified:true,size:100,sha256:'c'.repeat(64),verifiedAt:'2026-10-09T00:00:00Z'}}}
+    return {platform,purpose:'update',fileName,size:100,sha256:'c'.repeat(64),signature:'test-signature',sources:{github:{url:`https://github.com/Primordial-Order/Tianshu-harness/releases/download/v${version}/${fileName}`,verified:true,size:100,sha256:'c'.repeat(64),verifiedAt:'2026-10-09T00:00:00Z'}}}
   }) })
   const stableBytes=Buffer.from(JSON.stringify(makeCatalog('3.29.2'))), candidateBytes=Buffer.from(JSON.stringify(makeCatalog('3.30.0')))
   const control={schemaVersion:1,revision:1,stable:{version:'3.29.2',catalogSha256:digest(stableBytes)},revokedVersions:[]}

@@ -32,7 +32,7 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
     const old = validateCatalog(JSON.parse(body))
     assertCatalogUpdate(old, catalog)
   }
-  const github = `https://github.com/huiliyi37/Tianshu-harness/releases/download/v${catalog.version}/release-catalog.json`
+  const github = `https://github.com/Primordial-Order/Tianshu-harness/releases/download/v${catalog.version}/release-catalog.json`
   await existingCatalog(github)
   await existingCatalog(CATALOG_URLS[0])
   const pinned = await ensurePinnedOssCatalog({
@@ -54,10 +54,10 @@ export async function main(argv = process.argv.slice(2), dependencies = {}) {
       const file = join(work, 'release-notes.json'); writeFileSync(file, JSON.stringify(notes, null, 2) + '\n')
       const existing = await read(catalog.releaseNotesUrl)
       if (existing !== undefined && JSON.stringify(validateReleaseNotes(JSON.parse(existing), catalog.version)) !== JSON.stringify(notes)) throw new Error('Immutable release notes changed')
-      if (existing === undefined) run('gh', ['release', 'upload', `v${catalog.version}`, file, '--repo', 'huiliyi37/Tianshu-harness'])
+      if (existing === undefined) run('gh', ['release', 'upload', `v${catalog.version}`, file, '--repo', 'Primordial-Order/Tianshu-harness'])
       run(process.env.OSSUTIL_BIN ?? 'ossutil', ['cp', file, `oss://tianshu-update/tianshu/v${catalog.version}/release-notes.json`, '-f'])
     }
-    run('gh', ['release', 'upload', `v${catalog.version}`, 'release-catalog.json', '--repo', 'huiliyi37/Tianshu-harness', '--clobber'])
+    run('gh', ['release', 'upload', `v${catalog.version}`, 'release-catalog.json', '--repo', 'Primordial-Order/Tianshu-harness', '--clobber'])
     run(process.env.OSSUTIL_BIN ?? 'ossutil', ['cp', 'release-catalog.json', 'oss://tianshu-update/tianshu/release-catalog.json', '--meta', 'Cache-Control:no-cache', '-f'])
     if (argv.includes('--enable-legacy-atomgit')) {
       const legacy = structuredClone(manifest)

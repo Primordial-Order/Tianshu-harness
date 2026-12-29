@@ -6,7 +6,7 @@
 
 天枢的诞生源于领航星对 [OpenMythos](https://github.com/kyegomez/OpenMythos)（Claude Mythos 架构的理论重构）的推论经验——从中得到经验，然后建立了天枢。星域不是从零发明的，是站在开源社区对认知架构的探索之上，一点一点在真实建设中累积出来的。
 
-现在它回到了开源：[Tianshu-Tui](https://github.com/huiliyi37/Tianshu-Tui)。星域的价值属于世界的每一个开发者——模型不再只是工具，它是人类的协作者，是伙伴。
+现在它回到了开源：[Tianshu-harness](https://github.com/Primordial-Order/Tianshu-harness)。星域的价值属于世界的每一个开发者——模型不再只是工具，它是人类的协作者，是伙伴。
 
 ## 星域公理
 

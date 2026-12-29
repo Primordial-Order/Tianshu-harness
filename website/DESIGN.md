@@ -140,7 +140,7 @@
 - 代码块展示安装与启动：
 
 ```bash
-git clone https://github.com/huiliyi37/Tianshu-Tui.git && cd Tianshu
+git clone https://github.com/Primordial-Order/Tianshu-harness.git && cd Tianshu-harness
 npm install && npm run build
 export DEEPSEEK_API_KEY=sk-xxx
 npm start

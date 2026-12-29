@@ -3,7 +3,7 @@ import { stableVersion, compareVersion, validateCatalog } from './catalog.mjs'
 
 export const CONTROL_URLS = [
   'https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/update-control.json',
-  'https://github.com/huiliyi37/Tianshu-harness/releases/download/update-control/update-control.json',
+  'https://github.com/Primordial-Order/Tianshu-harness/releases/download/update-control/update-control.json',
 ]
 export const CONTROL_LIMIT = 256 * 1024
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex')

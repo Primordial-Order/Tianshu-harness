@@ -50,7 +50,7 @@ VS Code / Cursor 扩展宿主
 
 ## 许可
 
-Apache 2.0 · 源码见 [GitHub](https://github.com/huiliyi37/Tianshu-harness)
+Apache 2.0 · 源码见 [GitHub](https://github.com/Primordial-Order/Tianshu-harness)
 
 ---
 
@@ -104,4 +104,4 @@ Sessions, knowledge base, cache metrics, and configuration live in `~/.rivet/` (
 
 ## License
 
-Apache 2.0 · Source code on [GitHub](https://github.com/huiliyi37/Tianshu-harness)
+Apache 2.0 · Source code on [GitHub](https://github.com/Primordial-Order/Tianshu-harness)

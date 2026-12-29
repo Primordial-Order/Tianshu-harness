@@ -47,7 +47,7 @@ async function fetchWithProxy(url: string, init?: RequestInit): Promise<Response
 
 const ENDPOINTS = [
   'https://update.plotstudio.cn/tianshu/releases/download',
-  'https://github.com/huiliyi37/Tianshu-Tui/releases/download',
+  'https://github.com/Primordial-Order/Tianshu-harness/releases/download',
 ]
 
 function assetName(version: string): string {

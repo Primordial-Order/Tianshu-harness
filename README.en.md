@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/huiliyi37/Tianshu-harness/releases/latest"><img src="https://img.shields.io/github/v/release/huiliyi37/Tianshu-harness?color=8B5CF6&label=Release&logo=github" alt="Release"></a>
-  <a href="https://github.com/huiliyi37/Tianshu-harness/releases"><img src="https://img.shields.io/github/downloads/huiliyi37/Tianshu-harness/total?color=181717&label=GitHub%20Downloads&logo=github" alt="GitHub Downloads"></a>
+  <a href="https://github.com/Primordial-Order/Tianshu-harness/releases/latest"><img src="https://img.shields.io/github/v/release/Primordial-Order/Tianshu-harness?color=8B5CF6&label=Release&logo=github" alt="Release"></a>
+  <a href="https://github.com/Primordial-Order/Tianshu-harness/releases"><img src="https://img.shields.io/github/downloads/Primordial-Order/Tianshu-harness/total?color=181717&label=GitHub%20Downloads&logo=github" alt="GitHub Downloads"></a>
   <a href="https://www.npmjs.com/package/tianshu-harness"><img src="https://img.shields.io/npm/v/tianshu-harness?color=CB3837&label=npm&logo=npm" alt="npm"></a>
   <a href="https://www.npmjs.com/package/tianshu-harness"><img src="https://img.shields.io/npm/d18m/tianshu-harness?color=CB3837&label=npm%20Downloads&logo=npm" alt="npm Downloads"></a>
   <a href="https://atomgit.com/huiliyi37/Tianshu-harness"><img src="https://atomgit.com/huiliyi37/Tianshu-harness/star/badge.svg" alt="AtomGit Star"></a>
@@ -110,7 +110,7 @@ Ready when you see the `〉` prompt. First launch opens the `/connect` wizard: p
 
 **Desktop app** (no Node.js required)
 
-Download from [Releases](https://github.com/huiliyi37/Tianshu-harness/releases/latest):
+Download from [Releases](https://github.com/Primordial-Order/Tianshu-harness/releases/latest):
 
 - macOS 11+: `.dmg`, Apple Silicon / Intel
 - Windows 10 1809+ / 11: `-setup.exe`
@@ -142,10 +142,10 @@ Download from [Releases](https://github.com/huiliyi37/Tianshu-harness/releases/l
 
 ```bash
 # macOS / Linux
-bash <(curl -fsSL https://raw.githubusercontent.com/huiliyi37/Tianshu-harness/main/scripts/install-tui.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/Primordial-Order/Tianshu-harness/main/scripts/install-tui.sh)
 
 # Windows (PowerShell)
-powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/huiliyi37/Tianshu-harness/main/scripts/install-tui.ps1 | iex"
+powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Primordial-Order/Tianshu-harness/main/scripts/install-tui.ps1 | iex"
 ```
 
 Migrating from the legacy `tianshu-tui` package fails with `EEXIST` because the old package owns the `rivet` binary link. Uninstall first: `npm uninstall -g tianshu-tui`. The one-line installers handle this automatically.
@@ -382,7 +382,7 @@ Skipping prompts never disables the underlying protections:
 | **SSRF protection** | Per-hop DNS resolution, private IP blocking, applied to every redirect |
 | **Checkpoints & undo** | A Git checkpoint before the first modification each turn, a versioned backup before every write |
 
-Full rules: [Sandbox & Permissions Guide](docs/user-guide-sandbox-permissions.md). Report vulnerabilities privately via [Security Advisories](https://github.com/huiliyi37/Tianshu-harness/security/advisories/new) — see SECURITY.md; please do not open a public issue.
+Full rules: [Sandbox & Permissions Guide](docs/user-guide-sandbox-permissions.md). Report vulnerabilities privately via [Security Advisories](https://github.com/Primordial-Order/Tianshu-harness/security/advisories/new) — see SECURITY.md; please do not open a public issue.
 
 <a id="documentation"></a>
 ## Documentation
@@ -447,8 +447,8 @@ This repository is the sync projection of the development repo; the desktop app 
 <tr>
 <td width="76%" valign="top">
 
-- **Discussion** — [GitHub Discussions](https://github.com/huiliyi37/Tianshu-harness/discussions)
-- **Bugs and feature requests** — [GitHub Issues](https://github.com/huiliyi37/Tianshu-harness/issues); attaching `tianshu logs --json` speeds up triage
+- **Discussion** — [GitHub Discussions](https://github.com/Primordial-Order/Tianshu-harness/discussions)
+- **Bugs and feature requests** — [GitHub Issues](https://github.com/Primordial-Order/Tianshu-harness/issues); attaching `tianshu logs --json` speeds up triage
 - **Starport forum** — [tianshu.club](https://tianshu.club/): our self-hosted community for release discussion, tips and long-lived topics
 - **Discord** — [Tianshu Harness community](https://discord.gg/aNEPzPuYV) [![Discord](https://img.shields.io/badge/Discord-Join%20us-5865F2?logo=discord&logoColor=white)](https://discord.gg/aNEPzPuYV)
 - **QQ group** — "TUI", group ID `1017892942`

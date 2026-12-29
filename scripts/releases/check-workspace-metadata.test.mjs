@@ -9,7 +9,7 @@ import { validateWorkspaceMetadata, writeCatalog } from './check-workspace-metad
 
 const fixture = () => {
   const version = '3.30.0', name = `Tianshu_${version}_x64-setup.exe`, bytes = Buffer.from('signed fixture')
-  const url = `https://github.com/huiliyi37/Tianshu-harness/releases/download/v${version}/${name}`
+  const url = `https://github.com/Primordial-Order/Tianshu-harness/releases/download/v${version}/${name}`
   const source = { url, verified: true, size: bytes.length, sha256: digest(bytes), verifiedAt: '2026-10-11T00:00:00Z' }
   const catalog = { schemaVersion: 1, revision: 14, version, publishedAt: source.verifiedAt, artifacts: ['update', 'install'].map(purpose => ({ platform: 'windows-x86_64', purpose, fileName: name, size: bytes.length, sha256: source.sha256, ...(purpose === 'update' ? { signature: 'signed' } : {}), sources: { github: source } })) }
   const catalogBytes = Buffer.from(JSON.stringify(catalog) + '\n')

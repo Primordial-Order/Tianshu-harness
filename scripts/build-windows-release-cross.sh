@@ -192,7 +192,7 @@ const manifest = fs.existsSync(manifestPath)
 manifest.version = '$VER';
 manifest.pub_date = new Date().toISOString();
 manifest.platforms['windows-x86_64'] = {
-  url: 'https://github.com/huiliyi37/Tianshu-harness/releases/download/v$VER/$SETUP',
+  url: 'https://github.com/Primordial-Order/Tianshu-harness/releases/download/v$VER/$SETUP',
   signature: sig,
 };
 try {

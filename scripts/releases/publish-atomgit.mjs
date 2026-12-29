@@ -60,7 +60,7 @@ export async function ensureRelease(api, tag, notes, probeTag = probeAtomgitTag)
   try { return await api(`/releases/tags/${tag}`) } catch (e) {
     if (e.status !== 404) throw e
     if (!probeTag(tag).trim()) throw new Error('Version tag must be mirrored to AtomGit before publishing attachments')
-    const body = notes?.trim() || `完整清单见 GitHub Release：https://github.com/huiliyi37/Tianshu-harness/releases/tag/${tag}`
+    const body = notes?.trim() || `完整清单见 GitHub Release：https://github.com/Primordial-Order/Tianshu-harness/releases/tag/${tag}`
     return api('/releases', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tag_name: tag, name: tag, body, release_status: 'latest' }) })
   }
 }
@@ -74,7 +74,7 @@ export async function ensureRelease(api, tag, notes, probeTag = probeAtomgitTag)
 export async function markLatest(api, tag) {
   const release = await api(`/releases/tags/${tag}`)
   if (release.release_status === 'latest') return false
-  await api(`/releases/${tag}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: release.name || tag, body: release.body?.trim() || `完整清单见 GitHub Release：https://github.com/huiliyi37/Tianshu-harness/releases/tag/${tag}`, release_status: 'latest' }) })
+  await api(`/releases/${tag}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: release.name || tag, body: release.body?.trim() || `完整清单见 GitHub Release：https://github.com/Primordial-Order/Tianshu-harness/releases/tag/${tag}`, release_status: 'latest' }) })
   return true
 }
 /** Existing and newly uploaded immutable attachments must both pass anonymous byte verification. */

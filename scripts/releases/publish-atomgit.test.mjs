@@ -170,7 +170,7 @@ test('markLatest：原 body 为空时用 GitHub 链接兜底（平台拒空 body
   const api = async (path, options = {}) => { if (options.method === 'PATCH') patched = JSON.parse(options.body); return { name: '', body: '', release_status: 'none' } }
   await markLatest(api, 'v3.36.1')
   assert.equal(patched.name, 'v3.36.1')
-  assert.match(patched.body, /github\.com\/huiliyi37\/Tianshu-harness\/releases\/tag\/v3\.36\.1/)
+  assert.match(patched.body, /github\.com\/Primordial-Order\/Tianshu-harness\/releases\/tag\/v3\.36\.1/)
 })
 
 test('ensureRelease：release 存在时零写入；404 且 tag 已镜像时自建且 notes 空走兜底', async () => {

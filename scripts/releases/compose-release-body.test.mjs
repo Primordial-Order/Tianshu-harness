@@ -6,7 +6,7 @@ import { composeBody, prependPreamble, rewriteLinks, injectVersion } from './com
 
 const PREAMBLE = `# 安装指南 · Installation
 
-下载 [\`Tianshu_<版本>_aarch64.dmg\`](https://github.com/huiliyi37/Tianshu-harness/releases/latest)。
+下载 [\`Tianshu_<版本>_aarch64.dmg\`](https://github.com/Primordial-Order/Tianshu-harness/releases/latest)。
 
 完整说明见 [安装与平台说明](../guides/installation.md)，含 [一键脚本](../guides/installation.md#方式-b一键安装脚本推荐)。
 
@@ -43,14 +43,14 @@ test('fail-closed：preamble 为空时大声失败', () => {
 })
 
 test('链接重写：相对链接 → GitHub 绝对 URL（含锚点）', () => {
-  const out = rewriteLinks(PREAMBLE, 'https://github.com/huiliyi37/Tianshu-harness')
-  assert.ok(out.includes('(https://github.com/huiliyi37/Tianshu-harness/blob/main/docs/guides/installation.md)'))
-  assert.ok(out.includes('(https://github.com/huiliyi37/Tianshu-harness/blob/main/docs/guides/installation.md#方式-b一键安装脚本推荐)'))
+  const out = rewriteLinks(PREAMBLE, 'https://github.com/Primordial-Order/Tianshu-harness')
+  assert.ok(out.includes('(https://github.com/Primordial-Order/Tianshu-harness/blob/main/docs/guides/installation.md)'))
+  assert.ok(out.includes('(https://github.com/Primordial-Order/Tianshu-harness/blob/main/docs/guides/installation.md#方式-b一键安装脚本推荐)'))
   assert.ok(!out.includes('](../'), '无残留相对链接')
 })
 
 test('链接重写：绝对 URL 与代码块内容不动', () => {
-  const out = rewriteLinks('[x](https://example.com/a.md)', 'https://github.com/huiliyi37/Tianshu-harness')
+  const out = rewriteLinks('[x](https://example.com/a.md)', 'https://github.com/Primordial-Order/Tianshu-harness')
   assert.equal(out, '[x](https://example.com/a.md)')
 })
 

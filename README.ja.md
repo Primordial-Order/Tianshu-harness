@@ -27,13 +27,13 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/v/release/huiliyi37/Tianshu-harness?color=8B5CF6&label=Release&logo=github&style=for-the-badge" alt="GitHub release">
+  <img src="https://img.shields.io/github/v/release/Primordial-Order/Tianshu-harness?color=8B5CF6&label=Release&logo=github&style=for-the-badge" alt="GitHub release">
   <img src="https://img.shields.io/badge/License-Apache%202.0-3B5BDB?style=for-the-badge&logo=apache" alt="License">
   <img src="https://img.shields.io/badge/TypeScript-Strict-blue?style=for-the-badge&logo=typescript" alt="TypeScript">
   <img src="https://img.shields.io/badge/Tests-19%2C000%2B%20Passed-green?style=for-the-badge&logo=testinglibrary" alt="Tests">
   <a href="https://discord.gg/aNEPzPuYV"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
   <a href="https://atomgit.com/huiliyi37/Tianshu-harness"><img src="https://atomgit.com/huiliyi37/Tianshu-harness/star/badge.svg" alt="AtomGit Star"></a>
-  <a href="https://github.com/huiliyi37/Tianshu-harness/releases"><img src="https://img.shields.io/github/downloads/huiliyi37/Tianshu-harness/total?logo=github&label=downloads" alt="GitHub downloads"></a>
+  <a href="https://github.com/Primordial-Order/Tianshu-harness/releases"><img src="https://img.shields.io/github/downloads/Primordial-Order/Tianshu-harness/total?logo=github&label=downloads" alt="GitHub downloads"></a>
   <a href="https://www.npmjs.com/package/tianshu-tui"><img src="https://img.shields.io/npm/dm/tianshu-tui?label=npm%20tianshu-tui" alt="npm tianshu-tui downloads"></a>
   <a href="https://www.npmjs.com/package/tianshu-harness"><img src="https://img.shields.io/npm/dm/tianshu-harness?label=npm%20tianshu-harness" alt="npm tianshu-harness downloads"></a>
 </p>
@@ -157,22 +157,22 @@ Layer 4: RuntimeHookPipeline（75 hooks）→ trap-and-emulate で退化行動�
 
 ### 2. インストール（いずれかを選択）
 
-**方法 A：デスクトップ版（すぐ使える）** —— [GitHub Releases](https://github.com/huiliyi37/Tianshu-harness/releases/latest) からダウンロード：macOS `.dmg`（Apple Silicon / Intel 両アーキテクチャ）· Windows `.exe` インストールウィザード · Linux `.AppImage`（**x86_64 / aarch64 両アーキテクチャ**、3.26.0 以降）。
+**方法 A：デスクトップ版（すぐ使える）** —— [GitHub Releases](https://github.com/Primordial-Order/Tianshu-harness/releases/latest) からダウンロード：macOS `.dmg`（Apple Silicon / Intel 両アーキテクチャ）· Windows `.exe` インストールウィザード · Linux `.AppImage`（**x86_64 / aarch64 両アーキテクチャ**、3.26.0 以降）。
 > **Linux サポート範囲（3.11.2 初出、3.26.0 以降両アーキテクチャ対応）**：AppImage はインストール不要——`chmod +x Tianshu_*.AppImage` で直接実行。アーキテクチャに応じてパッケージを選択：`Tianshu_*_amd64.AppImage`（x86_64 デスクトップ/ノート PC）· `Tianshu_*_aarch64.AppImage`（ARM64：Raspberry Pi 64-bit、ARM Linux ノート PC など）。glibc ≥ 2.35（Ubuntu 22.04+ / Debian 12+ など主要ディストリビューション）およびシステムグラフィックライブラリ `libwebkit2gtk-4.1` と `libgtk-3` が必要です（多くのデスクトップディストリビューションには標準搭載。不足時は webkit2gtk 4.1 をインストールし、`ldd Tianshu_*.AppImage` で確認可能）。X11 セッション推奨（Wayland は未検証）。音声入力もサポート済み（ローカル `whisper.cpp` 公式 Linux ビルドを同梱しオフライン認識に対応）。デスクトップの自動更新は Linux でも有効です。
 
-> **Windows サポート範囲**：Windows 10（1809+、22H2 推奨）/ Windows 11。画面描画は **WebView2 Runtime（推奨 ≥ 120）** に依存——v3.5 以降のスクロール・描画最適化には新しいランタイムが必要で、古いとセッション領域のスクロールがカクつきます。3.5.3 以降インストーラーは完全なオフラインインストールパッケージを同梱（ネット不要・システムレベル登録）。既存ユーザーが自動更新で古すぎる旨の表示が出た場合：通知バーまたは「設定 → ランタイムとバージョン情報」で「修復ツールを実行」。**ウィンドウが完全に開かない**場合は、スタートメニューの「WebView2 を修復」、または [Releases](https://github.com/huiliyi37/Tianshu-harness/releases/latest) の `windows-repair` ディレクトリから `repair-webview2.cmd` をダブルクリック。[WebView2 オフラインインストールパッケージ](https://go.microsoft.com/fwlink/p/?LinkId=2124703) を手動インストールして再起動しても構いません。
+> **Windows サポート範囲**：Windows 10（1809+、22H2 推奨）/ Windows 11。画面描画は **WebView2 Runtime（推奨 ≥ 120）** に依存——v3.5 以降のスクロール・描画最適化には新しいランタイムが必要で、古いとセッション領域のスクロールがカクつきます。3.5.3 以降インストーラーは完全なオフラインインストールパッケージを同梱（ネット不要・システムレベル登録）。既存ユーザーが自動更新で古すぎる旨の表示が出た場合：通知バーまたは「設定 → ランタイムとバージョン情報」で「修復ツールを実行」。**ウィンドウが完全に開かない**場合は、スタートメニューの「WebView2 を修復」、または [Releases](https://github.com/Primordial-Order/Tianshu-harness/releases/latest) の `windows-repair` ディレクトリから `repair-webview2.cmd` をダブルクリック。[WebView2 オフラインインストールパッケージ](https://go.microsoft.com/fwlink/p/?LinkId=2124703) を手動インストールして再起動しても構いません。
 > **Win10 タブレットモードの既知動作**：タブレットモードでアプリを切り替えると前のアプリが画面外へスライドします——computer_use のスナップショットは遮へい／バックグラウンド自己修復（PrintWindow 描画）済みで、タブレットモードを切る必要はありません。
 
 **方法 B：ワンラインインストールスクリプト（推奨）** —— Node 24.22.1+ / 26.12.1+ を検証 → `tianshu-harness` をグローバルインストール（デフォルトは npmmirror ミラー加速、`NPM_CONFIG_REGISTRY` で上書き可）→ `tianshu` を起動。冪等で再実行可能：
 
 ```bash
 # macOS / Linux（bash）
-bash <(curl -fsSL https://raw.githubusercontent.com/huiliyi37/Tianshu-harness/main/scripts/install-tui.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/Primordial-Order/Tianshu-harness/main/scripts/install-tui.sh)
 # インストールのみ、起動しない：
-bash <(curl -fsSL https://raw.githubusercontent.com/huiliyi37/Tianshu-harness/main/scripts/install-tui.sh) --no-launch
+bash <(curl -fsSL https://raw.githubusercontent.com/Primordial-Order/Tianshu-harness/main/scripts/install-tui.sh) --no-launch
 
 # Windows（PowerShell）
-powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/huiliyi37/Tianshu-harness/main/scripts/install-tui.ps1 | iex"
+powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Primordial-Order/Tianshu-harness/main/scripts/install-tui.ps1 | iex"
 # インストールのみ、起動しない（リポジトリをクローン後ローカルで実行）：
 powershell -ExecutionPolicy Bypass -File scripts\install-tui.ps1 -NoLaunch
 ```
@@ -189,7 +189,7 @@ tianshu
 **方法 D：ソースからビルド**：
 
 ```bash
-git clone https://github.com/huiliyi37/Tianshu-harness.git
+git clone https://github.com/Primordial-Order/Tianshu-harness.git
 cd Tianshu-harness
 npm install
 npm run build      # dist/cli/entry.js を生成
@@ -1171,11 +1171,11 @@ tianshu logs open desktop            # sidecar ログディレクトリを開く
 
 ## 🤝 コミュニティとサポート
 
-- **使い方の質問 / ディスカッション** → [GitHub Discussions](https://github.com/huiliyi37/Tianshu-harness/discussions)
+- **使い方の質問 / ディスカッション** → [GitHub Discussions](https://github.com/Primordial-Order/Tianshu-harness/discussions)
 - **Starport フォーラム** → [tianshu.club](https://tianshu.club/)（自建コミュニティ「天枢星港」）
 - **Discord コミュニティ** → [「天枢 tianshu-harness 官方交流群」に参加](https://discord.gg/aNEPzPuYV)
-- **バグ報告 / 機能リクエスト** → [GitHub Issues](https://github.com/huiliyi37/Tianshu-harness/issues)
-- **セキュリティ脆弱性** → [プライベート報告](https://github.com/huiliyi37/Tianshu-harness/security/advisories/new)（公開 issue を開かないでください）
+- **バグ報告 / 機能リクエスト** → [GitHub Issues](https://github.com/Primordial-Order/Tianshu-harness/issues)
+- **セキュリティ脆弱性** → [プライベート報告](https://github.com/Primordial-Order/Tianshu-harness/security/advisories/new)（公開 issue を開かないでください）
 - **コードへのコントリビュート** → [CONTRIBUTING.md](CONTRIBUTING.md) を参照
 - **ヘルプガイド** → [SUPPORT.md](SUPPORT.md) を参照
 - **QQ 交流グループ** →「TUI」、群番号 `1017892942`。QR コードで参加：

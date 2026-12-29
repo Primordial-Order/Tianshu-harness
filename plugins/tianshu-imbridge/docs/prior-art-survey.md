@@ -22,7 +22,7 @@
 | overwirehq/claude-code-telegram | 2791 | Telegram ↔ Claude Code 远程 | 模式印证（Telegram 侧） |
 | xmanrui/dsh-im | 1462 | IM（9 通道）→ DeepSeek Harness | **直系先例（DSH 侧）**；QQ 渠道拟移植（MIT） |
 | KroMiose/nekro-agent | 1127 | 跨平台 Agent 框架（Claude Code 沙盒内置） | 平台型；非桥型 |
-| huiliyi37/Tianshu-harness | 882 | 天枢本体 | 目标宿主 |
+| Primordial-Order/Tianshu-harness | 882 | 天枢本体 | 目标宿主 |
 | Derpyu520/qq-bridge | 405 | QQ（OneBot v11）↔ DSH agents | DSH 侧 QQ 专项桥 |
 | 69gg/Undefined | 259 | QQ bot 平台（OneBot V11） | 平台型 |
 | 985892345/astrbot_plugin_claude_channel | 4 | AstrBot 消息桥接 Claude Code | 最接近的「桥」型；依附 AstrBot，体量极小 |

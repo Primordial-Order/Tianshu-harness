@@ -11,11 +11,11 @@
  * 部署: wrangler deploy (见同目录 wrangler.toml)
  * 域名: 默认 <worker-name>.<account>.workers.dev, 也可绑自有域名。
  *
- * 安全: 只代理 huiliyi37/Tianshu-harness 这个仓库的 release 资产, path 白名单校验,
+ * 安全: 只代理 Primordial-Order/Tianshu-harness 这个仓库的 release 资产, path 白名单校验,
  * 不开放任意 GitHub URL 转发 (防被盗用当通用代理)。
  */
 
-const GITHUB_OWNER = 'huiliyi37'
+const GITHUB_OWNER = 'Primordial-Order'
 // 2026-09 仓库改名 Tianshu-Tui → Tianshu-harness。manifest 资产 url 已用新名，
 // 改写探针不同步会整串不匹配 → 镜像只代理入口、资产仍直连 GitHub（3.19.0 实证）。
 const GITHUB_REPO = 'Tianshu-harness'
@@ -94,10 +94,11 @@ async function proxyManifest(targetUrl, origin) {
       return new Response(`upstream ${upstream.status}\n`, { status: upstream.status })
     }
     const text = await upstream.text()
-    const rewritten = text.replaceAll(
-      `${GITHUB_BASE}/releases/download/`,
-      `${origin}/tianshu/releases/download/`,
-    )
+    // 已发布的旧清单保留迁移前的地址，实际拉取始终走组织仓库。
+    const mirror = `${origin}/tianshu/releases/download/`
+    const rewritten = text
+      .replaceAll(`${GITHUB_BASE}/releases/download/`, mirror)
+      .replaceAll(`https://github.com/huiliyi37/${GITHUB_REPO}/releases/download/`, mirror)
     return new Response(rewritten, {
       status: 200,
       headers: {

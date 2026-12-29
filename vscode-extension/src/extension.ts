@@ -302,7 +302,7 @@ async function ensureClient(provider: CockpitProvider, cwd: string | undefined):
           void vscode.window
             .showErrorMessage('未找到 rivet CLI（天枢内核）。', '安装说明', '打开设置')
             .then((pick) => {
-              if (pick === '安装说明') void vscode.env.openExternal(vscode.Uri.parse('https://github.com/huiliyi37/Tianshu-Tui#install'))
+              if (pick === '安装说明') void vscode.env.openExternal(vscode.Uri.parse('https://github.com/Primordial-Order/Tianshu-harness/blob/main/docs/guides/installation.md'))
               if (pick === '打开设置') void vscode.commands.executeCommand('workbench.action.openSettings', 'tianshu.cliPath')
             })
         }

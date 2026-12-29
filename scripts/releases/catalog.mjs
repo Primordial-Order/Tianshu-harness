@@ -1,7 +1,7 @@
 /** Public release protocol, shared byte-for-byte with the website. No desktop implementation. */
 export const CATALOG_URLS = [
   'https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/release-catalog.json',
-  'https://github.com/huiliyi37/Tianshu-harness/releases/latest/download/release-catalog.json',
+  'https://github.com/Primordial-Order/Tianshu-harness/releases/latest/download/release-catalog.json',
 ]
 export const SOURCE_IDS = ['atomgit', 'github', 'oss']
 export function stableVersion(version) {
@@ -18,7 +18,9 @@ export function sourceURL(source, raw) {
   if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash || url.search) throw new Error('Download URL must be a stable public HTTPS entry')
   const allowed = { atomgit: ['api.atomgit.com', 'atomgit.com', 'gitcode.com'], github: ['github.com'], oss: ['tianshu-update.oss-cn-hangzhou.aliyuncs.com'] }
   if (!allowed[source]?.includes(url.hostname)) throw new Error('Unexpected download source host')
-  if (source === 'github' && !url.pathname.startsWith('/huiliyi37/Tianshu-harness/releases/download/')) throw new Error('Unexpected GitHub release path')
+  // Pinned catalogs from before the transfer still contain the former owner.
+  if (source === 'github' && !url.pathname.startsWith('/Primordial-Order/Tianshu-harness/releases/download/')
+    && !url.pathname.startsWith('/huiliyi37/Tianshu-harness/releases/download/')) throw new Error('Unexpected GitHub release path')
   if (source === 'atomgit' && !url.pathname.includes('/huiliyi37/Tianshu-harness/')) throw new Error('Unexpected AtomGit release path')
   if (source === 'oss' && !url.pathname.startsWith('/tianshu/v')) throw new Error('Unexpected OSS release path')
   return url.href

@@ -35,7 +35,7 @@ export class SerplyBackend implements SearchBackend {
       headers: {
         Accept: 'application/json',
         'X-Api-Key': this.apiKey ?? '',
-        'User-Agent': 'Tianshu (+https://github.com/huiliyi37/Tianshu-harness)',
+        'User-Agent': 'Tianshu (+https://github.com/Primordial-Order/Tianshu-harness)',
       },
     })
     if (!response.ok) {

@@ -6,7 +6,7 @@
 #
 # 远程一键（irm | iex）。不要加回脚本级 param()：Invoke-Expression 在当前作用域
 # 执行文本，param 会被当成命令名，整段在那一行停住。
-#   powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/huiliyi37/Tianshu-harness/main/scripts/install-tui.ps1 | iex"
+#   powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Primordial-Order/Tianshu-harness/main/scripts/install-tui.ps1 | iex"
 #
 # 说明：
 #   - 官方 npm 包 tianshu-harness，主命令 tianshu（rivet 为兼容别名）；需要已修复的 Node.js 24/26 LTS。
@@ -79,7 +79,7 @@ if ($NoLaunch) {
   Write-Host "  tianshu --version    # 查看版本"
   Write-Host ""
   Write-Host "首次使用：启动后输入 /connect 走供应商连接向导配置 API Key，或 setx DEEPSEEK_API_KEY sk-*** 后新开终端。"
-  Write-Host "桌面端安装包（macOS 双架构 / Windows）：https://github.com/huiliyi37/Tianshu-harness/releases"
+  Write-Host "桌面端安装包（macOS 双架构 / Windows）：https://github.com/Primordial-Order/Tianshu-harness/releases"
   exit 0
 }
 Say "启动天枢 tianshu"

@@ -137,5 +137,5 @@ This repo uses `.github/CODEOWNERS` to enforce review requirements on protected 
 
 ## 疑问咨询 · Questions?
 
-如果不确定你的改动是否触及审查区或保护区，欢迎先在 [GitHub Issues](https://github.com/huiliyi37/Tianshu-harness/issues) 或 [Discussions](https://github.com/huiliyi37/Tianshu-harness/discussions) 发起讨论！
+如果不确定你的改动是否触及审查区或保护区，欢迎先在 [GitHub Issues](https://github.com/Primordial-Order/Tianshu-harness/issues) 或 [Discussions](https://github.com/Primordial-Order/Tianshu-harness/discussions) 发起讨论！
 If you're unsure whether your change falls into a protected or review zone, open an issue or discussion first. We'd rather align upfront than have you spend time on a PR that needs architectural rework.

@@ -377,13 +377,13 @@ const SCHEMA_VERSION: &str = "rivet-recording/1";
 ### C. 第三方引用（git remote）
 
 ```
-origin       https://github.com/huiliyi37/revit.git    （私有镜像，注意拼写是 revit 不是 rivet）
-tianshu      https://github.com/huiliyi37/Tianshu-Tui.git
-tianshu-win  https://github.com/huiliyi37/tianshu-win.git
+origin       https://github.com/<private-owner>/revit.git    （私有镜像，注意拼写是 revit 不是 rivet）
+tianshu      https://github.com/Primordial-Order/Tianshu-harness.git
+tianshu-win  https://github.com/<private-owner>/tianshu-win.git
 ```
 
 - **没有 `rivet.git` 这个 remote**——`origin` 指向的是 `revit.git`（拼写不同，是另一个内部代号）
-- `revit.git` 是私有镜像，`Tianshu-Tui.git` 是公开仓库
+- `revit.git` 是私有镜像，`Tianshu-Tui.git` 是公开仓库的旧名称，现为 `Primordial-Order/Tianshu-harness`
 
 ### D. AGENTS.md 双 remote 说明
 

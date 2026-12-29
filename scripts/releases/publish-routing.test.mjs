@@ -10,7 +10,7 @@ import { digest } from './update-control.mjs'
 
 const platforms = ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64']
 const atomgitURL = (version, name) => `https://api.atomgit.com/api/v5/repos/huiliyi37/Tianshu-harness/releases/v${version}/attach_files/${name}/download`
-const githubURL = (version, name) => `https://github.com/huiliyi37/Tianshu-harness/releases/download/v${version}/${name}`
+const githubURL = (version, name) => `https://github.com/Primordial-Order/Tianshu-harness/releases/download/v${version}/${name}`
 const ossURL = (version, name) => `https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/v${version}/${name}`
 
 function fixture() {
@@ -54,7 +54,7 @@ async function withHarness(options, runTest) {
       if (target === pinnedObject) f.remote.set(pinnedURL, options.readback === 'wrong' ? Buffer.from(JSON.stringify({ ...f.catalog, revision: 3 })) : f.catalogBytes)
       if (target === rootObject) f.remote.set('https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/release-catalog.json', f.catalogBytes)
     } else events.push(`write ${command} ${args.join(' ')}`)
-    if (command === 'git') return Buffer.from('git@github.com:huiliyi37/tianshu-website.git')
+    if (command === 'git') return Buffer.from('git@github.com:example/tianshu-website.git')
     return Buffer.from('')
   }
   const request = async (url, requestOptions = {}) => {

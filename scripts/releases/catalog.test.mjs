@@ -8,7 +8,7 @@ import { chooseCatalog, selectSources, validateCatalog, assertCatalogUpdate } fr
 import { generateCatalog } from './generate-catalog.mjs'
 import { atomgitClient, uploadImmutable } from './publish-atomgit.mjs'
 const bytes = Buffer.from('signed installer fixture'), digest = createHash('sha256').update(bytes).digest('hex')
-const entry = (source, verified = true) => ({ url: source === 'github' ? 'https://github.com/huiliyi37/Tianshu-harness/releases/download/v3.28.0/Tianshu_3.28.0_x64-setup.exe' : source === 'oss' ? 'https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/v3.28.0/Tianshu_3.28.0_x64-setup.exe' : 'https://api.atomgit.com/api/v5/repos/huiliyi37/Tianshu-harness/releases/v3.28.0/attach_files/Tianshu_3.28.0_x64-setup.exe/download', verified, verifiedAt:'2026-10-07T00:00:00Z', sha256:digest, size:bytes.length, anonymous:true })
+const entry = (source, verified = true) => ({ url: source === 'github' ? 'https://github.com/Primordial-Order/Tianshu-harness/releases/download/v3.28.0/Tianshu_3.28.0_x64-setup.exe' : source === 'oss' ? 'https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/v3.28.0/Tianshu_3.28.0_x64-setup.exe' : 'https://api.atomgit.com/api/v5/repos/huiliyi37/Tianshu-harness/releases/v3.28.0/attach_files/Tianshu_3.28.0_x64-setup.exe/download', verified, verifiedAt:'2026-10-07T00:00:00Z', sha256:digest, size:bytes.length, anonymous:true })
 const fixture = () => ({ schemaVersion:1, revision:1, version:'3.28.0', publishedAt:'2026-10-07T00:00:00Z', artifacts:[{ platform:'windows-x86_64', purpose:'update', fileName:'Tianshu_3.28.0_x64-setup.exe', size:bytes.length, sha256:digest, signature:'signed', sources:{ atomgit:entry('atomgit'), github:entry('github'), oss:entry('oss') } }] })
 test('auto uses verified AtomGit then GitHub and never OSS', () => {
   const c = fixture(); assert.deepEqual(selectSources(c,'windows-x86_64','update').candidates.map(x=>x.source),['atomgit','github'])
@@ -29,7 +29,7 @@ test('select highest stable version before source priority; reject byte conflict
   c.version='3.29.0-beta'; assert.throws(()=>validateCatalog(c))
 })
 test('reject credential-bearing, temporary and foreign download entries', () => {
-  for (const url of ['https://github.com/other/repo/releases/download/v1/a','https://github.com/huiliyi37/Tianshu-harness/releases/download/v1/a?token=x','http://github.com/huiliyi37/Tianshu-harness/releases/download/v1/a']) {
+  for (const url of ['https://github.com/other/repo/releases/download/v1/a','https://github.com/Primordial-Order/Tianshu-harness/releases/download/v1/a?token=x','http://github.com/Primordial-Order/Tianshu-harness/releases/download/v1/a']) {
     const c=fixture();c.artifacts[0].sources.github.url=url;assert.throws(()=>validateCatalog(c))
   }
   const c=fixture();c.artifacts[0].sources.atomgit.anonymous=false;assert.throws(()=>validateCatalog(c),/anonymous/)
@@ -45,6 +45,23 @@ test('generator validates local bytes, remote digest and signature before public
     await assert.rejects(generateCatalog({...args,githubAssets:[{name,size:bytes.length,digest:'sha256:'+'0'.repeat(64)}]}),/differs/)
     writeFileSync(join(dir,name+'.sig'),'wrong');await assert.rejects(generateCatalog(args),/signature differ/)
   } finally {rmSync(dir,{recursive:true,force:true})}
+})
+test('new catalogs use the organization and retries preserve pre-transfer URLs', async t => {
+  const assets = mkdtempSync(join(tmpdir(), 'tianshu-catalog-transfer-'))
+  t.after(() => rmSync(assets, { recursive: true, force: true }))
+  const asset = fixture().artifacts[0]
+  const locales = { zh: { title: '更新', highlights: [] }, en: { title: 'Update', highlights: [] } }
+  const args = {
+    assets,
+    manifest: { version: '3.28.0', platforms: { [asset.platform]: { url: asset.sources.github.url, signature: asset.signature } } },
+    githubAssets: [{ name: asset.fileName, size: bytes.length, digest: `sha256:${digest}` }],
+    releaseNotes: { schemaVersion: 1, version: '3.28.0', date: '2026-10-07', locales },
+  }
+  const current = await generateCatalog(args)
+  assert.equal(current.releaseNotesUrl, 'https://github.com/Primordial-Order/Tianshu-harness/releases/download/v3.28.0/release-notes.json')
+  for (const item of current.artifacts) assert.equal(item.sources.github.url, asset.sources.github.url)
+  const legacy = JSON.parse(JSON.stringify(current).replaceAll('github.com/Primordial-Order/', 'github.com/huiliyi37/'))
+  assert.deepEqual(await generateCatalog({ ...args, previousCatalog: legacy }), legacy)
 })
 test('--atomgit marks verified only after the injected live verifier succeeds', async () => {
   const dir=mkdtempSync(join(tmpdir(),'tianshu-catalog-atomgit-'));try {

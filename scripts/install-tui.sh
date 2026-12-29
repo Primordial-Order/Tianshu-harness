@@ -6,7 +6,7 @@
 #   bash scripts/install-tui.sh --no-launch  # 只安装不启动（打印下一步）
 #
 # 远程一键（公开仓库 main）：
-#   bash <(curl -fsSL https://raw.githubusercontent.com/huiliyi37/Tianshu-harness/main/scripts/install-tui.sh)
+#   bash <(curl -fsSL https://raw.githubusercontent.com/Primordial-Order/Tianshu-harness/main/scripts/install-tui.sh)
 #
 # 说明：
 #   - 官方 npm 包 tianshu-harness，主命令 tianshu（rivet 为兼容别名）；需要已修复的 Node.js 24/26 LTS。
@@ -115,7 +115,7 @@ if [ "${1:-}" = "--no-launch" ]; then
 
 首次使用：启动后输入 /connect 走供应商连接向导配置 API Key，
 或直接 export DEEPSEEK_API_KEY=sk-*** 后开始对话。
-桌面端安装包（macOS 双架构 / Windows）：https://github.com/huiliyi37/Tianshu-harness/releases
+桌面端安装包（macOS 双架构 / Windows）：https://github.com/Primordial-Order/Tianshu-harness/releases
 EOF
   exit 0
 fi

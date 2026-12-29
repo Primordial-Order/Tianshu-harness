@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/huiliyi37/Tianshu-harness/releases/latest"><img src="https://img.shields.io/github/v/release/huiliyi37/Tianshu-harness?color=8B5CF6&label=Release&logo=github" alt="Release"></a>
-  <a href="https://github.com/huiliyi37/Tianshu-harness/releases"><img src="https://img.shields.io/github/downloads/huiliyi37/Tianshu-harness/total?color=181717&label=GitHub%20%E4%B8%8B%E8%BD%BD&logo=github" alt="GitHub Downloads"></a>
+  <a href="https://github.com/Primordial-Order/Tianshu-harness/releases/latest"><img src="https://img.shields.io/github/v/release/Primordial-Order/Tianshu-harness?color=8B5CF6&label=Release&logo=github" alt="Release"></a>
+  <a href="https://github.com/Primordial-Order/Tianshu-harness/releases"><img src="https://img.shields.io/github/downloads/Primordial-Order/Tianshu-harness/total?color=181717&label=GitHub%20%E4%B8%8B%E8%BD%BD&logo=github" alt="GitHub Downloads"></a>
   <a href="https://www.npmjs.com/package/tianshu-harness"><img src="https://img.shields.io/npm/v/tianshu-harness?color=CB3837&label=npm&logo=npm" alt="npm"></a>
   <a href="https://www.npmjs.com/package/tianshu-harness"><img src="https://img.shields.io/npm/d18m/tianshu-harness?color=CB3837&label=npm%20%E4%B8%8B%E8%BD%BD&logo=npm" alt="npm Downloads"></a>
   <a href="https://atomgit.com/huiliyi37/Tianshu-harness"><img src="https://atomgit.com/huiliyi37/Tianshu-harness/star/badge.svg" alt="AtomGit Star"></a>
@@ -108,7 +108,7 @@ tianshu
 
 **桌面端**（无需 Node）
 
-从 [Releases](https://github.com/huiliyi37/Tianshu-harness/releases/latest) 下载：
+从 [Releases](https://github.com/Primordial-Order/Tianshu-harness/releases/latest) 下载：
 
 - macOS 11+：`.dmg`，Apple Silicon / Intel
 - Windows 10 1809+ / 11：`-setup.exe`
@@ -136,10 +136,10 @@ tianshu
 
 ```bash
 # macOS / Linux
-bash <(curl -fsSL https://raw.githubusercontent.com/huiliyi37/Tianshu-harness/main/scripts/install-tui.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/Primordial-Order/Tianshu-harness/main/scripts/install-tui.sh)
 
 # Windows（PowerShell）
-powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/huiliyi37/Tianshu-harness/main/scripts/install-tui.ps1 | iex"
+powershell -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Primordial-Order/Tianshu-harness/main/scripts/install-tui.ps1 | iex"
 ```
 
 从旧包 `tianshu-tui` 迁移时会因 `rivet` 命令链接冲突报 `EEXIST`，先执行 `npm uninstall -g tianshu-tui`。一键安装脚本会自动处理。
@@ -331,7 +331,7 @@ CVM 不改权重，也不把模型变成确定性程序，而是在概率认知�
 | **SSRF 防护** | 逐跳 DNS 解析，拦截私有 IP，作用于每一次重定向 |
 | **检查点与撤销** | 每回合首次修改前创建 Git 检查点，每次写入前版本化备份 |
 
-完整规则见 [权限与沙箱指南](docs/user-guide-sandbox-permissions.md)。安全漏洞请走 [私密报告](https://github.com/huiliyi37/Tianshu-harness/security/advisories/new)，不要开公开 issue，详见 [SECURITY.md](SECURITY.md)。
+完整规则见 [权限与沙箱指南](docs/user-guide-sandbox-permissions.md)。安全漏洞请走 [私密报告](https://github.com/Primordial-Order/Tianshu-harness/security/advisories/new)，不要开公开 issue，详见 [SECURITY.md](SECURITY.md)。
 
 ## 文档
 
@@ -391,8 +391,8 @@ node dist/cli/entry.js
 <tr>
 <td width="76%" valign="top">
 
-- **讨论与提问**：[GitHub Discussions](https://github.com/huiliyi37/Tianshu-harness/discussions)
-- **Bug 与功能请求**：[GitHub Issues](https://github.com/huiliyi37/Tianshu-harness/issues)，附上 `tianshu logs --json` 的输出能更快定位
+- **讨论与提问**：[GitHub Discussions](https://github.com/Primordial-Order/Tianshu-harness/discussions)
+- **Bug 与功能请求**：[GitHub Issues](https://github.com/Primordial-Order/Tianshu-harness/issues)，附上 `tianshu logs --json` 的输出能更快定位
 - **星港论坛**：[tianshu.club](https://tianshu.club/) — 自建社区「天枢星港」，版本讨论、经验分享与长期话题的存档地（Token 台账可选同步展示）
 - **Discord**：[天枢 tianshu-harness 官方交流群](https://discord.gg/aNEPzPuYV) [![Discord](https://img.shields.io/badge/Discord-%E5%8A%A0%E5%85%A5%E4%BA%A4%E6%B5%81%E7%BE%A4-5865F2?logo=discord&logoColor=white)](https://discord.gg/aNEPzPuYV)
 - **QQ 群**：「TUI」，群号 `1017892942`

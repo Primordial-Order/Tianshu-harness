@@ -7,7 +7,7 @@ import { CONTROL_URLS, CONTROL_LIMIT, digest, canonical, validateControl, choose
 import { ATOMGIT_GIT_URL, assertAnonymousProof, atomgitDownloadURL, probeAtomgitTag, verifyAnonymousDownload } from './anonymous-download.mjs'
 import { ensurePinnedOssCatalog } from './pinned-oss-catalog.mjs'
 
-const REPO = 'huiliyi37/Tianshu-harness'
+const REPO = 'Primordial-Order/Tianshu-harness'
 const githubAssetURL = (version, name) => `https://github.com/${REPO}/releases/download/v${version}/${name}`
 const ossAssetURL = (version, name) => `https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/v${version}/${name}`
 const catalogURL = version => githubAssetURL(version, 'release-catalog.json')

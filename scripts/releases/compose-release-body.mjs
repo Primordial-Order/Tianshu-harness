@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = resolve(HERE, '..', '..')
-const REPO_URL = 'https://github.com/huiliyi37/Tianshu-harness'
+const REPO_URL = 'https://github.com/Primordial-Order/Tianshu-harness'
 const DEFAULT_PREAMBLE = resolve(REPO_ROOT, 'docs', 'releases', 'install-preamble.md')
 
 function fail(msg) {

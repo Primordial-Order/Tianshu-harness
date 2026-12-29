@@ -15,8 +15,8 @@
 #   bash scripts/dispose-community-pr.sh <PR#> [--sync-commit <hash>] [--note "自定义附注"] [--push] [--dry-run]
 # 环境:
 #   PUB_DIR  公开仓 checkout（默认 $HOME/app/Tianshu，与 sync-to-public.sh 同口径）
-#   GH_REPO  公开仓（默认 huiliyi37/Tianshu-Tui）
-#   OWNER    仓库拥有者 login（默认 huiliyi37，署名过滤用）
+#   GH_REPO  公开仓（默认 Primordial-Order/Tianshu-harness）
+#   OWNER    维护者的个人 login（默认 huiliyi37，署名过滤用）
 #
 # 幂等：已带 sync-merged 且已关闭的 PR 报告后退出；credit commit 按 PR 号查重不重复落账。
 # 自检（2026-09-22 补，fail-closed）：① 必须确认 CONTRIBUTORS.md 真收录了该 PR；
@@ -30,7 +30,7 @@ NOTE=""
 DO_PUSH=0
 DRY=0
 PUB_DIR="${PUB_DIR:-$HOME/app/Tianshu}"
-GH_REPO="${GH_REPO:-huiliyi37/Tianshu-harness}"
+GH_REPO="${GH_REPO:-Primordial-Order/Tianshu-harness}"
 OWNER="${OWNER:-huiliyi37}"
 
 while [[ $# -gt 0 ]]; do

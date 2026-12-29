@@ -49,7 +49,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-REPO="huiliyi37/Tianshu-harness"
+REPO="Primordial-Order/Tianshu-harness"
 ATOMGIT_GIT="https://atomgit.com/huiliyi37/Tianshu-harness.git"
 fail() { echo "✗ $*" >&2; exit 1; }
 step() { echo ""; echo "==> $*"; }

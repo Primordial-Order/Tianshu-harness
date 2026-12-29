@@ -26,7 +26,9 @@ export async function generateCatalog({ manifest, assets, revision = 1, githubAs
     const previous = previousCatalog?.version === manifest.version ? previousCatalog.artifacts.find(a => a.platform === platform && a.purpose === purpose) : undefined
     if (previous && (previous.sha256 !== digest || previous.size !== size || previous.signature !== signature)) throw new Error(`Immutable artifact changed: ${fileName}`)
     const verifiedAt = previous?.sources.github?.verifiedAt ?? new Date().toISOString()
-    const github = { url: `https://github.com/huiliyi37/Tianshu-harness/releases/download/v${manifest.version}/${fileName}`, verified: Boolean(remote), verifiedAt, size, sha256: digest }
+    // Revalidating a published version must preserve the pinned catalog bytes.
+    const url = previous?.sources.github?.url ?? `https://github.com/Primordial-Order/Tianshu-harness/releases/download/v${manifest.version}/${fileName}`
+    const github = { url, verified: Boolean(remote), verifiedAt, size, sha256: digest }
     // OSS remains a manual backup source (auto routing never selects it).
     const sources = { ...previous?.sources, github }
     sources.oss ??= { url: `https://tianshu-update.oss-cn-hangzhou.aliyuncs.com/tianshu/v${manifest.version}/${fileName}`, verified: false }
@@ -50,7 +52,9 @@ export async function generateCatalog({ manifest, assets, revision = 1, githubAs
     await append(platform, 'update', fileName, entry.signature)
     await append(platform, 'install', platform.startsWith('darwin') ? fileName.replace('.app.tar.gz', '.dmg') : fileName)
   }
-  const catalog = validateCatalog({ schemaVersion: 1, revision, version: manifest.version, publishedAt: manifest.pub_date ?? previousCatalog?.publishedAt ?? new Date().toISOString(), notes: manifest.notes ?? '', ...(releaseNotes ? { releaseNotesUrl: `https://github.com/huiliyi37/Tianshu-harness/releases/download/v${manifest.version}/release-notes.json` } : previousCatalog?.releaseNotesUrl ? { releaseNotesUrl: previousCatalog.releaseNotesUrl } : {}), artifacts })
+  const existingNotes = previousCatalog?.version === manifest.version ? previousCatalog.releaseNotesUrl : undefined
+  const releaseNotesUrl = existingNotes ?? (releaseNotes ? `https://github.com/Primordial-Order/Tianshu-harness/releases/download/v${manifest.version}/release-notes.json` : undefined)
+  const catalog = validateCatalog({ schemaVersion: 1, revision, version: manifest.version, publishedAt: manifest.pub_date ?? previousCatalog?.publishedAt ?? new Date().toISOString(), notes: manifest.notes ?? '', ...(releaseNotesUrl ? { releaseNotesUrl } : {}), artifacts })
   if (previousCatalog?.version === manifest.version) chooseCatalog([catalog,previousCatalog])
   return catalog
 }
@@ -58,7 +62,7 @@ export async function main() {
   const value = flag => { const i = process.argv.indexOf(flag); return i < 0 ? undefined : process.argv[i + 1] }
   const manifest = JSON.parse(readFileSync(value('--manifest') ?? 'latest.json', 'utf8'))
   const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN
-  const response = await fetch(`https://api.github.com/repos/huiliyi37/Tianshu-harness/releases/tags/v${manifest.version}`, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'tianshu-release-catalog', ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
+  const response = await fetch(`https://api.github.com/repos/Primordial-Order/Tianshu-harness/releases/tags/v${manifest.version}`, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'tianshu-release-catalog', ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
   if (!response.ok) throw new Error(`GitHub release metadata unavailable: ${response.status}`)
   const release = await response.json()
   const evidence = value('--evidence') ? JSON.parse(readFileSync(value('--evidence'), 'utf8')) : {}

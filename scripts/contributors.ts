@@ -44,7 +44,8 @@ export interface ContributorEntry {
   firstSeen?: string
 }
 
-export const CONTRIBUTORS_REPO = 'huiliyi37/Tianshu-harness'
+export const CONTRIBUTORS_REPO = 'Primordial-Order/Tianshu-harness'
+// PR authors are user accounts, independent of the organization that owns the repository.
 export const REPO_OWNER = 'huiliyi37'
 
 const prUrl = (n: number): string => `https://github.com/${CONTRIBUTORS_REPO}/pull/${n}`

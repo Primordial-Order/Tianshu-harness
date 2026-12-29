@@ -12,13 +12,13 @@
     "ai",
     "cli"
   ],
-  "homepage": "https://github.com/huiliyi37/Tianshu-harness#readme",
+  "homepage": "https://github.com/Primordial-Order/Tianshu-harness#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/huiliyi37/Tianshu-harness.git"
+    "url": "git+https://github.com/Primordial-Order/Tianshu-harness.git"
   },
   "bugs": {
-    "url": "https://github.com/huiliyi37/Tianshu-harness/issues"
+    "url": "https://github.com/Primordial-Order/Tianshu-harness/issues"
   },
   "engines": {
     "node": "^24.22.1 || ^26.12.1"
