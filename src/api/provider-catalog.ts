@@ -263,6 +263,14 @@ const CATALOG_META: Record<string, CatalogMeta> = {
       '用户可按需在 models[].capabilities 里为特定模型开启 thinking',
     ],
   },
+  atlascloud: {
+    label: 'Atlas Cloud',
+    notes: [
+      '国际聚合（OpenAI 兼容）：DeepSeek / GLM / Kimi / Qwen 等，模型 ID 带厂商前缀',
+      'thinking block 不透传 → thinkingBlockType=none，仅透传 reasoning_effort（high / xhigh）',
+      '不提供 /v1/embeddings；logprobs 参数会被拒绝（400）',
+    ],
+  },
   relay: {
     label: '自建中转 (one-api / new-api)',
     notes: [

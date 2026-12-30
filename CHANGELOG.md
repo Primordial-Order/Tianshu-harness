@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- 新增 Atlas Cloud 聚合预设（`atlascloud`）：OpenAI 兼容网关，默认 `deepseek-ai/deepseek-v4-flash`，密钥读取 `ATLASCLOUD_API_KEY`。
+
 ## 3.37.10 — 2026-12-29 · CLI 安全更新
 
 - 修复部分 Bash 组合命令遗漏网络传输审批的问题。默认 `auto-safe` 和 `manual` 会在执行前要求明确批准。

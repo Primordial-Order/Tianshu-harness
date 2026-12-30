@@ -5,7 +5,7 @@ import { VOLC_PRESETS } from './provider-presets-volc.js'
 import { AGNES_PRESETS } from './provider-presets-agnes.js'
 import { withModelCatalog } from './model-catalog.js'
 
-export type ProviderPresetKey = 'deepseek' | 'glm' | 'kimi' | 'opencode-go' | 'opencode-go-anthropic' | 'mimo' | 'mimo-api' | 'minimax' | 'codex' | 'openai' | 'grok' | 'siliconflow' | 'stepfun' | 'agnes' | 'longcat' | 'ccswitch' | 'zhipu-vision' | 'dashscope' | 'volc' | 'volc-plan' | 'volc-plan-anthropic' | 'openrouter' | 'relay' | 'ollama' | 'gemini'
+export type ProviderPresetKey = 'deepseek' | 'glm' | 'kimi' | 'opencode-go' | 'opencode-go-anthropic' | 'mimo' | 'mimo-api' | 'minimax' | 'codex' | 'openai' | 'grok' | 'siliconflow' | 'stepfun' | 'agnes' | 'longcat' | 'ccswitch' | 'zhipu-vision' | 'dashscope' | 'volc' | 'volc-plan' | 'volc-plan-anthropic' | 'openrouter' | 'atlascloud' | 'relay' | 'ollama' | 'gemini'
 
 /** 一种计费模式对应一个官方 Base URL（如百炼的按量计费 / token plan）。 */
 export interface ProviderBillingMode {
@@ -1001,6 +1001,52 @@ export const PROVIDER_PRESETS = withModelCatalog({
           id: 'openai/gpt-5',
           description: 'GPT-5（聚合）',
           contextWindow: 200_000,
+          maxTokens: 32_768,
+          reasoningEffort: 'high',
+          tier: 'strong',
+        },
+      ],
+      unsupported: [],
+    },
+  },
+  // Atlas Cloud — 国际 OpenAI 兼容聚合，含 DeepSeek / GLM / Kimi / Qwen。
+  // 与 OpenRouter 同型：thinking block 不透传，仅透传 reasoning_effort（WELL_KNOWN_DEFAULTS['atlascloud']）。
+  atlascloud: {
+    key: 'atlascloud',
+    label: 'Atlas Cloud',
+    description: 'Atlas Cloud 聚合：OpenAI 兼容网关，含 DeepSeek V4、GLM-5.2 等',
+    aggregator: true,
+    defaultModelId: 'deepseek-ai/deepseek-v4-flash',
+    keyUrl: 'https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=Tianshu-harness',
+    provider: {
+      name: 'atlascloud',
+      apiKeyEnv: 'ATLASCLOUD_API_KEY',
+      baseUrl: 'https://api.atlascloud.ai/v1',
+      protocol: 'openai',
+      capabilities: {},
+      thinking: 'enabled',
+      maxTokens: 32_768,
+      models: [
+        {
+          id: 'deepseek-ai/deepseek-v4-flash',
+          description: 'DeepSeek V4 Flash，1M 上下文（聚合）',
+          contextWindow: 1_048_576,
+          maxTokens: 32_768,
+          reasoningEffort: 'high',
+          tier: 'cheap',
+        },
+        {
+          id: 'deepseek-ai/deepseek-v4-pro',
+          description: 'DeepSeek V4 Pro，1M 上下文（聚合）',
+          contextWindow: 1_048_576,
+          maxTokens: 32_768,
+          reasoningEffort: 'high',
+          tier: 'strong',
+        },
+        {
+          id: 'zai-org/glm-5.2',
+          description: 'GLM-5.2，1M 上下文（聚合）',
+          contextWindow: 1_048_576,
           maxTokens: 32_768,
           reasoningEffort: 'high',
           tier: 'strong',
