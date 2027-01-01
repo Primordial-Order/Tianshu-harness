@@ -279,6 +279,19 @@ export const MCP_PRESETS: McpPreset[] = [
     docsUrl: 'https://github.com/healthvietnam/healthvietnam.com',
     optIn: true,
   },
+  {
+    id: 'mint-free-3d-models',
+    name: 'Mint Free 3D Models',
+    description:
+      '检索 700 多个免费 CC0 3D 模型（GLB），均由人工制作或扫描，来自 Poly Haven、Kenney、Quaternius 和史密森尼学会。只读，无需账号。启用后搜索词会发送到 Mint。',
+    category: 'dev',
+    transport: 'streamableHttp',
+    url: 'https://mcp.mint.gg/mcp/library',
+    expectedTools: ['search_free_3d_models', 'show_free_3d_model'],
+    author: { name: 'Mint', url: 'https://github.com/mintdotgg' },
+    docsUrl: 'https://mint.gg/free-3d-models',
+    optIn: true,
+  },
 ]
 
 /** Look up a preset by id. */
