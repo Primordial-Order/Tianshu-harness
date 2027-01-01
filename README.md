@@ -15,10 +15,14 @@
   <a href="https://www.npmjs.com/package/tianshu-harness"><img src="https://img.shields.io/npm/v/tianshu-harness?color=CB3837&label=npm&logo=npm" alt="npm"></a>
   <a href="https://www.npmjs.com/package/tianshu-harness"><img src="https://img.shields.io/npm/d18m/tianshu-harness?color=CB3837&label=npm%20%E4%B8%8B%E8%BD%BD&logo=npm" alt="npm Downloads"></a>
   <a href="https://github.com/Primordial-Order/Tianshu-harness/stargazers"><img src="https://img.shields.io/github/stars/Primordial-Order/Tianshu-harness?style=flat&logo=github" alt="GitHub Stars"></a>
+  <a href="https://atomgit.com/huiliyi37/Tianshu-harness"><img src="https://atomgit.com/huiliyi37/Tianshu-harness/star/badge.svg" alt="AtomGit Star"></a>
+  <a href="https://atomgit.com/huiliyi37/Tianshu-harness/releases"><img src="https://atomgit.com/huiliyi37/Tianshu-harness/download/badge.svg" alt="AtomGit Downloads"></a>
 </p>
 
 <p align="center">
   <a href="https://trendshift.io/repositories/100440" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/100440/daily?language=TypeScript" alt="Trendshift: TypeScript repository of the day" width="250" height="55"></a>
+  &nbsp;
+  <a href="https://atomgit.com/huiliyi37/Tianshu-harness"><img src="https://atomgit.com/huiliyi37/Tianshu-harness/star/new_badge.svg" alt="G-Star Selected by AtomGit" width="250" height="55"></a>
 </p>
 
 <p align="center">
@@ -37,7 +41,7 @@
   <a href="#星域"><b>星域</b></a> ·
   <a href="docs/user-guide.md"><b>手册</b></a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
-  <b>中文</b> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="https://github.com/Primordial-Order">Primordial-Order</a>
+  <b>中文</b> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="https://atomgit.com/huiliyi37/Tianshu-harness">AtomGit</a> · <a href="https://github.com/Primordial-Order">Primordial-Order</a>
 </p>
 
 <p align="center">

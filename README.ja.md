@@ -15,6 +15,7 @@
 
 <p align="center">
   <a href="https://tianshuharness.com"><b>🌐 公式サイト tianshuharness.com</b></a> · 
+  <a href="https://atomgit.com/huiliyi37/Tianshu-harness"><b>🇨🇳 AtomGit ミラー</b></a> · 
   <a href="https://github.com/Primordial-Order"><b>Primordial-Order</b></a> ·
   🇯🇵 <b>日本語</b> · 
   <a href="README.md">🇨🇳 中文</a> · 
@@ -33,6 +34,8 @@
   <img src="https://img.shields.io/badge/Tests-19%2C000%2B%20Passed-green?style=for-the-badge&logo=testinglibrary" alt="Tests">
   <a href="https://discord.gg/aNEPzPuYV"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
   <a href="https://github.com/Primordial-Order/Tianshu-harness/stargazers"><img src="https://img.shields.io/github/stars/Primordial-Order/Tianshu-harness?style=for-the-badge&logo=github" alt="GitHub Stars"></a>
+  <a href="https://atomgit.com/huiliyi37/Tianshu-harness"><img src="https://atomgit.com/huiliyi37/Tianshu-harness/star/badge.svg" alt="AtomGit Star"></a>
+  <a href="https://atomgit.com/huiliyi37/Tianshu-harness/releases"><img src="https://atomgit.com/huiliyi37/Tianshu-harness/download/badge.svg" alt="AtomGit Downloads"></a>
   <a href="https://github.com/Primordial-Order/Tianshu-harness/releases"><img src="https://img.shields.io/github/downloads/Primordial-Order/Tianshu-harness/total?logo=github&label=downloads" alt="GitHub downloads"></a>
   <a href="https://www.npmjs.com/package/tianshu-tui"><img src="https://img.shields.io/npm/dm/tianshu-tui?label=npm%20tianshu-tui" alt="npm tianshu-tui downloads"></a>
   <a href="https://www.npmjs.com/package/tianshu-harness"><img src="https://img.shields.io/npm/dm/tianshu-harness?label=npm%20tianshu-harness" alt="npm tianshu-harness downloads"></a>
@@ -40,6 +43,8 @@
 
 <p align="center">
   <a href="https://trendshift.io/repositories/100440" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/100440/daily?language=TypeScript" alt="Trendshift: TypeScript repository of the day" width="250" height="55"></a>
+  &nbsp;
+  <a href="https://atomgit.com/huiliyi37/Tianshu-harness"><img src="https://atomgit.com/huiliyi37/Tianshu-harness/star/new_badge.svg" alt="G-Star Selected by AtomGit" width="250" height="55"></a>
 </p>
 
 ---
