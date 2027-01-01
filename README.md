@@ -60,7 +60,7 @@
   <tr>
     <td align="center" width="25%"><b>99.3–99.6%</b><br><sub>5 个真实长会话的<br>前缀缓存命中率</sub></td>
     <td align="center" width="25%"><b>¥880 → ¥20</b><br><sub>同一批会话按刊例价<br>估算的 input 成本</sub></td>
-    <td align="center" width="25%"><b>25 项</b><br><sub>模型服务商预设<br>另支持 OpenAI 兼容端点</sub></td>
+    <td align="center" width="25%"><b>26 项</b><br><sub>模型服务商预设<br>另支持 OpenAI 兼容端点</sub></td>
     <td align="center" width="25%"><b>2.3 万条</b><br><sub>测试用例<br>与源码规模约 1:1</sub></td>
   </tr>
 </table>
@@ -286,7 +286,7 @@ CVM 不改权重，也不把模型变成确定性程序，而是在概率认知�
 
 ## 支持的模型
 
-内置 25 项服务商预设，会话内 `/model` 随时切换，也支持任意 OpenAI 兼容端点（Ollama、vLLM、one-api 中转等）。
+内置 26 项服务商预设，会话内 `/model` 随时切换，也支持任意 OpenAI 兼容端点（Ollama、vLLM、one-api 中转等）。
 
 <p align="center">
   <img src="https://img.shields.io/badge/DeepSeek-4D6BFE?style=flat-square" alt="DeepSeek">
@@ -304,6 +304,7 @@ CVM 不改权重，也不把模型变成确定性程序，而是在概率认知�
   <img src="https://img.shields.io/badge/OpenAI-412991?style=flat-square" alt="OpenAI">
   <img src="https://img.shields.io/badge/OpenRouter-6467F2?style=flat-square" alt="OpenRouter">
   <img src="https://img.shields.io/badge/SiliconFlow-7C3AED?style=flat-square" alt="SiliconFlow">
+  <img src="https://img.shields.io/badge/AI%20API%20(aiapi.network)-2050FF?style=flat-square" alt="AI API (aiapi.network)">
   <img src="https://img.shields.io/badge/Ollama-555555?style=flat-square" alt="Ollama">
 </p>
 

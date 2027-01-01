@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- 新增 AI API (aiapi.network) 聚合预设（`aiapi-network`）：OpenAI 兼容端点，默认 `glm-5.3-flash`，密钥读取 `AIAPI_NETWORK_API_KEY`。
+
 ## 3.37.10 — 2026-12-29 · CLI 安全更新
 
 - 修复部分 Bash 组合命令遗漏网络传输审批的问题。默认 `auto-safe` 和 `manual` 会在执行前要求明确批准。

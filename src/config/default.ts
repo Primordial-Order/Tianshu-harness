@@ -74,6 +74,7 @@ export const DEFAULT_CONFIG: Config = {
       siliconflow: cloneProviderPreset('siliconflow'),
       dashscope: cloneProviderPreset('dashscope'),
       openrouter: cloneProviderPreset('openrouter'),
+      'aiapi-network': cloneProviderPreset('aiapi-network'),
       relay: cloneProviderPreset('relay'),
     },
   },

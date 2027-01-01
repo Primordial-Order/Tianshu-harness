@@ -93,6 +93,10 @@ describe('Aggregator / relay providers — WELL_KNOWN_DEFAULTS', () => {
     assert.equal(caps.supportsThinking, true)
   })
 
+  it('aiapi-network: same shape as openrouter', () => {
+    assert.deepEqual(resolveCapabilities('aiapi-network'), resolveCapabilities('openrouter'))
+  })
+
   it('relay: generic one-api/new-api template — reasoning_effort passthrough, no thinking block', () => {
     const caps = resolveCapabilities('relay')
     assert.equal(caps.thinkingBlockType, 'none')

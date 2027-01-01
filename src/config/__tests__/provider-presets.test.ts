@@ -87,7 +87,20 @@ describe('provider presets', () => {
   })
 
   it('contains required built-in provider modes', () => {
-    assert.deepEqual([...providerPresetKeys].sort(), ['agnes', 'ccswitch', 'codex', 'dashscope', 'deepseek', 'gemini', 'glm', 'grok', 'kimi', 'longcat', 'mimo', 'mimo-api', 'minimax', 'ollama', 'openai', 'opencode-go', 'opencode-go-anthropic', 'openrouter', 'relay', 'siliconflow', 'stepfun', 'volc', 'volc-plan', 'volc-plan-anthropic', 'zhipu-vision'].sort())
+    assert.deepEqual([...providerPresetKeys].sort(), ['agnes', 'aiapi-network', 'ccswitch', 'codex', 'dashscope', 'deepseek', 'gemini', 'glm', 'grok', 'kimi', 'longcat', 'mimo', 'mimo-api', 'minimax', 'ollama', 'openai', 'opencode-go', 'opencode-go-anthropic', 'openrouter', 'relay', 'siliconflow', 'stepfun', 'volc', 'volc-plan', 'volc-plan-anthropic', 'zhipu-vision'].sort())
+  })
+
+  it('aiapi-network keeps its own key, address and bare model IDs', () => {
+    const preset = PROVIDER_PRESETS['aiapi-network']
+    assert.equal(preset.aggregator, true)
+    assert.equal(preset.provider.apiKeyEnv, 'AIAPI_NETWORK_API_KEY')
+    assert.equal(preset.provider.baseUrl, 'https://api.aiapi.network/v1')
+    assert.deepEqual(preset.provider.models.map(m => m.id), ['glm-5.3-flash', 'glm-5.4', 'gpt-6.1-terra'])
+    // The shared IDs keep the metadata of the labs' own presets.
+    for (const [key, id] of [['glm', 'glm-5.4'], ['openai', 'gpt-6.1-terra']] as const) {
+      const { id: _, ...official } = PROVIDER_PRESETS[key].provider.models.find(m => m.id === id)!
+      assert.deepEqual(MODEL_ALIAS_TABLE.find(e => e.canonicalId === id)?.metadata, official)
+    }
   })
 
   it('ollama is the only keyless preset (local, no auth)', () => {
