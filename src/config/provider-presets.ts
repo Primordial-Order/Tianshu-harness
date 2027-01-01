@@ -3,9 +3,10 @@ import type { ModelConfig, ProviderConfig } from './schema.js'
 import { isLoopbackBaseUrl } from './local-endpoint.js'
 import { VOLC_PRESETS } from './provider-presets-volc.js'
 import { AGNES_PRESETS } from './provider-presets-agnes.js'
+import { AIAPI_PRESETS } from './provider-presets-aiapi.js'
 import { withModelCatalog } from './model-catalog.js'
 
-export type ProviderPresetKey = 'deepseek' | 'glm' | 'kimi' | 'opencode-go' | 'opencode-go-anthropic' | 'mimo' | 'mimo-api' | 'minimax' | 'codex' | 'openai' | 'grok' | 'siliconflow' | 'stepfun' | 'agnes' | 'longcat' | 'ccswitch' | 'zhipu-vision' | 'dashscope' | 'volc' | 'volc-plan' | 'volc-plan-anthropic' | 'openrouter' | 'relay' | 'ollama' | 'gemini'
+export type ProviderPresetKey = 'deepseek' | 'glm' | 'kimi' | 'opencode-go' | 'opencode-go-anthropic' | 'mimo' | 'mimo-api' | 'minimax' | 'codex' | 'openai' | 'grok' | 'siliconflow' | 'stepfun' | 'agnes' | 'longcat' | 'ccswitch' | 'zhipu-vision' | 'dashscope' | 'volc' | 'volc-plan' | 'volc-plan-anthropic' | 'openrouter' | 'aiapi-network' | 'relay' | 'ollama' | 'gemini'
 
 /** 一种计费模式对应一个官方 Base URL（如百炼的按量计费 / token plan）。 */
 export interface ProviderBillingMode {
@@ -1042,6 +1043,7 @@ export const PROVIDER_PRESETS = withModelCatalog({
   },
   ...VOLC_PRESETS,
   ...AGNES_PRESETS,
+  ...AIAPI_PRESETS,
   // 阶跃星辰 StepFun —— 官方开放平台，OpenAI 兼容端点（/v1/chat/completions）。
   // 2026-09-23 接入，规格与定价取自官方文档 platform.stepfun.com（模型页 + 定价页）。
   // 推理强度走 reasoning_effort（low/medium/high 三档，无 max）——档位映射声明在

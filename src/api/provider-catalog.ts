@@ -263,6 +263,13 @@ const CATALOG_META: Record<string, CatalogMeta> = {
       '用户可按需在 models[].capabilities 里为特定模型开启 thinking',
     ],
   },
+  'aiapi-network': {
+    label: 'AI API (aiapi.network)',
+    notes: [
+      '聚合（OpenAI 兼容端点）：GLM / GPT 等多家模型，模型 ID 不带厂商前缀',
+      '与 OpenRouter 同型：thinkingBlockType=none，仅透传 reasoning_effort',
+    ],
+  },
   relay: {
     label: '自建中转 (one-api / new-api)',
     notes: [

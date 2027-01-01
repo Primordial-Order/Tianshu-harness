@@ -45,6 +45,7 @@ const PER_TOKEN_PROVIDERS = new Set<string>([
   'dashscope', // 阿里通义千问 — per-token
   'stepfun', // 阶跃星辰 StepFun — per-token（官方开放平台按量计费，非订阅制）
   'openrouter', // aggregator — per-token
+  'aiapi-network', // aggregator — per-token
   'relay', // self-hosted one-api/new-api relay — per-token (default assumption)
 ])
 

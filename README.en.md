@@ -61,7 +61,7 @@ A model's **capability ceiling** is not its **runtime behaviour**. Put the same 
   <tr>
     <td align="center" width="25%"><b>99.3–99.6%</b><br><sub>prefix-cache hit rate<br>across 5 real long sessions</sub></td>
     <td align="center" width="25%"><b>¥880 → ¥20</b><br><sub>estimated input cost on the same<br>sessions at list price</sub></td>
-    <td align="center" width="25%"><b>25</b><br><sub>built-in provider presets, plus any<br>OpenAI-compatible endpoint</sub></td>
+    <td align="center" width="25%"><b>26</b><br><sub>built-in provider presets, plus any<br>OpenAI-compatible endpoint</sub></td>
     <td align="center" width="25%"><b>23,000</b><br><sub>test cases, roughly<br>1:1 with source lines</sub></td>
   </tr>
 </table>
@@ -319,7 +319,7 @@ New sessions default to **Qiming**. Switch with `/domain <name>`, auto-match fro
 <a id="supported-models"></a>
 ## Supported Models
 
-Built-in presets cover 25 providers. Switch anytime in-session with `/model`; any OpenAI-compatible endpoint (Ollama, vLLM, one-api relays) also works.
+Built-in presets cover 26 providers. Switch anytime in-session with `/model`; any OpenAI-compatible endpoint (Ollama, vLLM, one-api relays) also works.
 
 <p align="center">
   <img src="https://img.shields.io/badge/DeepSeek-4D6BFE?style=flat-square" alt="DeepSeek">
@@ -337,6 +337,7 @@ Built-in presets cover 25 providers. Switch anytime in-session with `/model`; an
   <img src="https://img.shields.io/badge/OpenAI-412991?style=flat-square" alt="OpenAI">
   <img src="https://img.shields.io/badge/OpenRouter-6467F2?style=flat-square" alt="OpenRouter">
   <img src="https://img.shields.io/badge/SiliconFlow-7C3AED?style=flat-square" alt="SiliconFlow">
+  <img src="https://img.shields.io/badge/AI%20API%20(aiapi.network)-2050FF?style=flat-square" alt="AI API (aiapi.network)">
   <img src="https://img.shields.io/badge/Ollama-555555?style=flat-square" alt="Ollama">
 </p>
 
@@ -357,7 +358,7 @@ Built-in presets cover 25 providers. Switch anytime in-session with `/model`; an
 | Kimi Code | API key | `k3.1-pro`, `k3.1-pro-highspeed`, `k3.2-flash`, `k3`, `k3-256k` |
 | Gemini (Google) | API key (native protocol) | `gemini-helium`, `gemini-4-hydrogen`, `gemini-4-neon`, `gemini-4-carbon`, `gemini-3.8-flash` |
 
-Presets also ship for Volcengine Ark / Agent Plan, Alibaba Cloud DashScope, StepFun, OpenAI, LongCat, Agnes AI, SiliconFlow, OpenRouter, and OpenCode Go (25 in total). Vision bridges, text-to-image slots, and sub-agent model routing: [Provider Config Guide](docs/user-guide-provider-config.md) · [Vision Guide](docs/user-guide-vision.md).
+Presets also ship for Volcengine Ark / Agent Plan, Alibaba Cloud DashScope, StepFun, OpenAI, LongCat, Agnes AI, SiliconFlow, OpenRouter, AI API (aiapi.network), and OpenCode Go (26 in total). Vision bridges, text-to-image slots, and sub-agent model routing: [Provider Config Guide](docs/user-guide-provider-config.md) · [Vision Guide](docs/user-guide-vision.md).
 
 </details>
 

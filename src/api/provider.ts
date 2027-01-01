@@ -311,6 +311,18 @@ export const WELL_KNOWN_DEFAULTS: Record<string, ProviderCapabilities> = {
     prefixCacheStrategy: 'none',
     supportsResponseFormat: false,
   },
+  // AI API (aiapi.network) OpenAI-compatible aggregator. Same shape as OpenRouter:
+  // no thinking block, reasoning_effort passthrough only.
+  'aiapi-network': {
+    supportsThinking: true,
+    thinkingBlockType: 'none',
+    supportsCacheControl: false,
+    stripParams: ['top_k', 'metadata', 'service_tier', 'cache_control'],
+    hasToolJsonInContentBug: false,
+    effortFormat: 'reasoning_effort',
+    prefixCacheStrategy: 'none',
+    supportsResponseFormat: false,
+  },
   // one-api / new-api self-hosted relay (generic template, not activated by
   // default to avoid overlap with ccswitch). Same shape as ccswitch — relay
   // entry point passes reasoning_effort through, upstream Rectifier translates.

@@ -1496,6 +1496,19 @@ test('D1: aggregator preset defaults ALL models to unchecked (template + discove
   assert.deepEqual(plainOpts.map(o => o.checked), plainOpts.map(() => true))
 })
 
+test('D1: aiapi-network is an aggregator preset — all template models start unchecked', () => {
+  const preset = PROVIDER_PRESETS['aiapi-network']
+  const flow = new ConnectFlow()
+  flow.submitChoice('aiapi-network')
+  flow.submitInput('sk-aiapi')
+  flow.submitInput('')
+  flow.applyProbe(report({ models: preset.provider.models.map(m => m.id) }))
+  assert.equal(flow.submitChoice('continue').kind, 'next')
+  const view = flow.view()
+  assert.equal(view.kind, 'multi-choice')
+  assert.deepEqual(view.options?.map(o => o.checked), view.options?.map(() => false))
+})
+
 test('D1: aggregator with nothing checked cannot confirm (guarded error)', () => {
   const flow = new ConnectFlow()
   siliconflowToModels(flow)
