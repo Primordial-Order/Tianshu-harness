@@ -29,6 +29,7 @@ Provider 是「模型接入点」——你告诉天枢从哪里调用模型、�
 | `volc` | `doubao-seed-2-2-turbo-261215` | OpenAI-compatible | API Key | 1M | [按量端点](https://www.volcengine.com/docs/82379/1330310)的日期版 ID |
 | `volc-plan` / `volc-plan-anthropic` | `doubao-seed-2.2-turbo`、`kimi-k3.2-flash`、`glm-5.4` | Chat / Messages | 套餐专用 Key | 1M | [Agent Plan](https://docs.volcengine.com/docs/ark/agent-plan-personal-plan-overview) 默认 `ark-code-latest` |
 | `openrouter` | `anthropic/claude-opus-5.6`、`anthropic/claude-sonnet-5.6` 等 | OpenAI-compatible | API Key | 依型号 | 保留厂商前缀 |
+| `atlascloud` | `deepseek-ai/deepseek-v4-flash`（默认）、`deepseek-ai/deepseek-v4-pro`、`zai-org/glm-5.2` | OpenAI-compatible | `ATLASCLOUD_API_KEY` | 1M | [Atlas Cloud](https://www.atlascloud.ai/docs?utm_source=github&utm_medium=link&utm_campaign=Tianshu-harness) 聚合网关，保留厂商前缀；[获取 Key](https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=Tianshu-harness) |
 
 **升级已有配置**时，未编辑的预设会在原列表末尾补齐缺失的模型。手动保存过的列表、独立密钥的模型池和自定义端点保持原样。需要新增型号时，可在供应商设置里添加对应 ID，再用 `/model` 切换。模型权限、实际窗口与计费以账号和接入端为准。
 

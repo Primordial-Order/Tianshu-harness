@@ -1496,6 +1496,23 @@ test('D1: aggregator preset defaults ALL models to unchecked (template + discove
   assert.deepEqual(plainOpts.map(o => o.checked), plainOpts.map(() => true))
 })
 
+test('D1: atlascloud is an aggregator preset — all template models start unchecked', () => {
+  const preset = PROVIDER_PRESETS.atlascloud
+  assert.equal(preset.aggregator, true)
+  assert.equal(preset.provider.apiKeyEnv, 'ATLASCLOUD_API_KEY')
+  assert.equal(preset.provider.baseUrl, 'https://api.atlascloud.ai/v1')
+  assert.equal(preset.provider.models[0]?.id, preset.defaultModelId)
+  const flow = new ConnectFlow()
+  flow.submitChoice('atlascloud')
+  flow.submitInput('sk-atlas')
+  flow.submitInput('')
+  flow.applyProbe(report({ models: preset.provider.models.map(m => m.id) }))
+  assert.equal(flow.submitChoice('continue').kind, 'next')
+  const view = flow.view()
+  assert.equal(view.kind, 'multi-choice')
+  assert.deepEqual(view.options?.map(o => o.checked), view.options?.map(() => false))
+})
+
 test('D1: aggregator with nothing checked cannot confirm (guarded error)', () => {
   const flow = new ConnectFlow()
   siliconflowToModels(flow)
